@@ -14,8 +14,8 @@ class LibNas:
     Attributes:
         folders (dict): Paths to various folders.
         logs_folder (str): Path to the logs folder.
-        libnas_input (str): Path to the LibNas input folder.
-        libnas_output (str): Path to the LibNas output folder.
+        input_folder (str): Path to the LibNas input folder.
+        output_folder (str): Path to the LibNas output folder.
         destination_root (str): Path to the local destination folder.
         processed_folder (str): Path to the local processed folder.
         log_activity (LogActivities): Logger for recording errors.
@@ -37,9 +37,9 @@ class LibNas:
         self.parameters = core_config.requiredValues()
 
         self.logs_folder = self.folders['logs_folder']
-        self.libnas_input = self.folders['libnas_input']
-        self.libnas_output = self.folders['libnas_output']
-        self.destination_root = self.folders['input_folder']
+        self.input_folder = self.folders['input_folder']
+        self.output_folder = self.folders['output_folder']
+        self.destination_root = self.folders['local_input_folder']
         self.processed_folder = self.folders['processed_folder']
         self.overwrite_files = self.parameters['overwrite_files']
         self.image_extensions = self.parameters['image_extensions']
@@ -65,7 +65,7 @@ class LibNas:
         Copies directories from LibNas input to the local destination folder.
         Handles potential conflicts by removing existing directories at the destination.
         """
-        entry_folder = self.libnas_input
+        entry_folder = self.input_folder
         exit_folder = self.destination_root
         try:
             for root, _, files in os.walk(entry_folder):
@@ -119,13 +119,13 @@ class LibNas:
                     # THE SUGGESTION WILL BE TO PASS IT THROUGH A SET 
                     # AND GET JUST THE UNIQUE VALUES THEN RETURN IT TO A PATH 
 
-                    self.move_and_override(self.libnas_output)
-                    shutil.move(src_dir, self.libnas_output)
+                    self.move_and_override(self.output_folder)
+                    shutil.move(src_dir, self.output_folder)
 
                     
         except FileExistsError:
-            print(f"Folder already exist on LibNas or Output destination: {self.libnas_output}")
-            self.log_activity.processing(f"Folder already exist on LibNas or Output destination: {self.libnas_output}")
+            print(f"Folder already exist on LibNas or Output destination: {self.output_folder}")
+            self.log_activity.processing(f"Folder already exist on LibNas or Output destination: {self.output_folder}")
         except Exception as e:
             self.log_activity.error(f"An error occurred while moving to LibNas: {str(e)}")
 

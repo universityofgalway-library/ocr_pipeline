@@ -50,7 +50,7 @@ python main.py
 
 ## Command-line options
 
-Input and output folders can be given on the command line. Anything not given is taken from `utils/config.py` (`libnas_input` / `libnas_output`), so running without options works as before.
+Input and output folders can be given on the command line. Anything not given is taken from `utils/config.py` (`input_folder` / `output_folder`), so running without options works as before.
 
 ```bash
 python main.py                                        # folders from config.py
@@ -110,7 +110,7 @@ The `CoreConfig` class defines a set of folder paths required for the OCR proces
 
 Below is the default folder structure created and managed by the `CoreConfig` class:
 
-- `input_folder`: Path for input files, the entry point to the pipeline.
+- `local_input_folder`: Local working copy of the input images (copied from `input_folder`), the entry point to the pipeline.
 - `core_folders`: Base path for core folders, containing all subsequent folders.
 - `logs_folder`: Path for log files.
 - `json_folder`: Path for JSON files.
@@ -124,10 +124,10 @@ Below is the default folder structure created and managed by the `CoreConfig` cl
 
 ### Customising Input and Output Paths
 
-The `CoreConfig` class also includes specific paths for input and output folders on LIBNAS system. By default, these paths are set as follows:
+The `CoreConfig` class also includes the paths of the input and output folders, which can be on the LibNAS system (`input_folder` and `output_folder`; called `libnas_input` and `libnas_output` before). They can also be given on the command line with `--input` and `--output`. For example:
 
 ```python
-"libnas_input": r"z:\\OCR outputs\\p155_kerby_miller\\Letters\\ocr_test\\input",
-"libnas_output": r"z:\\OCR outputs\\p155_kerby_miller\\Letters\\ocr_test\\output",
+"input_folder": r"z:\\OCR outputs\\p155_kerby_miller\\Letters\\ocr_test\\input",
+"output_folder": r"z:\\OCR outputs\\p155_kerby_miller\\Letters\\ocr_test\\output",
 ```
 Make changes to match your desire path on LIBNAS.

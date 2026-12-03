@@ -78,12 +78,12 @@ class NoOCR:
 @pytest.fixture
 def env(monkeypatch, tmp_path):
     """Pipeline folders in tmp_path, plus an output folder holding two processed projects."""
-    keys = ["input_folder", "processed_folder", "core_folders", "logs_folder", "json_log_path", "text_folder",
+    keys = ["local_input_folder", "processed_folder", "core_folders", "logs_folder", "json_log_path", "text_folder",
             "json_folder", "images_folder", "json_sorter", "text_sorter", "failed_folder", "images_sorter",
             "failed_ocr_folder", "low_confidence_folder"]
     folders = {k: str(tmp_path / "pipeline" / k) for k in keys}
-    folders["libnas_input"] = str(tmp_path / "new_pages")
-    folders["libnas_output"] = str(tmp_path / "output")
+    folders["input_folder"] = str(tmp_path / "new_pages")
+    folders["output_folder"] = str(tmp_path / "output")
     values = dict(CoreConfig.requiredValues())
     monkeypatch.setattr(CoreConfig, "requiredFolders", staticmethod(lambda: folders))
     monkeypatch.setattr(CoreConfig, "requiredValues", staticmethod(lambda: values))
@@ -148,7 +148,7 @@ def test_update_adds_and_replaces_pages_and_rebuilds_xml(env):
 
     assert snapshot(env["out"] / OTHER) == other_before   # other project not touched
     assert snapshot(env["new"]) == input_before           # input files are never moved or deleted
-    assert snapshot(env["folders"]["input_folder"]) == {} # local working folders cleaned up
+    assert snapshot(env["folders"]["local_input_folder"]) == {} # local working folders cleaned up
     assert snapshot(env["folders"]["json_sorter"]) == {}
 
 
@@ -241,7 +241,7 @@ def test_failed_rebuild_keeps_existing_xml(env):
 def test_update_refuses_to_mix_with_leftover_files(env):
     from utils.update import ProjectUpdater
     make_image(str(env["new"] / f"{PROJECT}-0003.jpg"))
-    make_image(os.path.join(env["folders"]["input_folder"], "leftover", "x-0001.jpg"))
+    make_image(os.path.join(env["folders"]["local_input_folder"], "leftover", "x-0001.jpg"))
 
     with pytest.raises(RuntimeError, match="local working folders"):
         ProjectUpdater(ocr=NoOCR()).run_update()
@@ -287,8 +287,8 @@ def test_path_overrides_and_config_fallback():
     try:
         CoreConfig.set_path_overrides(input_path="/data/in", output_path=None)
         folders = CoreConfig.requiredFolders()
-        assert folders["libnas_input"] == os.path.abspath("/data/in")
-        assert folders["libnas_output"] == config_folders["libnas_output"]
+        assert folders["input_folder"] == os.path.abspath("/data/in")
+        assert folders["output_folder"] == config_folders["output_folder"]
     finally:
         CoreConfig.set_path_overrides()
     assert CoreConfig.requiredFolders() == config_folders

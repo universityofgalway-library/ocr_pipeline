@@ -28,8 +28,8 @@ class ProjectUpdater:
     def __init__(self, input_folder=None, projects_folder=None, work_locally=None, dry_run=False, ocr=None):
         """
         Args:
-            input_folder (str): Folder with the new page images. Defaults to libnas_input from config.py.
-            projects_folder (str): Folder with the processed projects. Defaults to libnas_output from config.py.
+            input_folder (str): Folder with the new page images. Defaults to input_folder from config.py.
+            projects_folder (str): Folder with the processed projects. Defaults to output_folder from config.py.
             work_locally (bool): Update a local copy of each project and copy the changes back.
                 By default this is decided from the projects folder's path: on for LibNAS
                 (see libnas_locations in config.py), off for local folders.
@@ -40,15 +40,15 @@ class ProjectUpdater:
         self.folders = core_config.requiredFolders()
         self.parameters = core_config.requiredValues()
 
-        self.input_folder = input_folder or self.folders["libnas_input"]
-        self.projects_folder = projects_folder or self.folders["libnas_output"]
+        self.input_folder = input_folder or self.folders["input_folder"]
+        self.projects_folder = projects_folder or self.folders["output_folder"]
         self.libnas_locations = self.parameters["libnas_locations"]
         self.work_locally = self.is_libnas(self.projects_folder) if work_locally is None else work_locally
         self.dry_run = dry_run
         self._ocr = ocr
 
         # Local pipeline folders the OCR step reads from and writes to
-        self.local_input = self.folders["input_folder"]
+        self.local_input = self.folders["local_input_folder"]
         self.json_sorter = self.folders["json_sorter"]
         self.text_sorter = self.folders["text_sorter"]
         self.images_sorter = self.folders["images_sorter"]

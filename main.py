@@ -31,13 +31,13 @@ from utils.config import CoreConfig
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description="OCR images with AWS Textract and produce TXT, JSON and ALTO XML files.",
-        epilog="Paths not given on the command line are taken from utils/config.py (libnas_input / libnas_output).",
+        epilog="Paths not given on the command line are taken from utils/config.py (input_folder / output_folder).",
     )
     parser.add_argument("--input", metavar="FOLDER",
-                        help="folder with the images to process (default: libnas_input in config.py)")
+                        help="folder with the images to process (default: input_folder in config.py)")
     parser.add_argument("--output", metavar="FOLDER",
                         help="folder for the results; with --update or --rebuild, the folder with the processed "
-                             "projects (default: libnas_output in config.py)")
+                             "projects (default: output_folder in config.py)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--update", action="store_true",
                       help="add new or reprocessed pages to existing projects in the output folder and rebuild their ALTO XML")
@@ -62,11 +62,11 @@ def run_update_mode(args):
     from utils.update import ProjectUpdater
 
     folders = CoreConfig.requiredFolders()
-    projects_folder = folders["libnas_output"]
+    projects_folder = folders["output_folder"]
     if not os.path.isdir(projects_folder):
         sys.exit(f"Projects folder does not exist: {projects_folder}")
-    if args.update and not os.path.isdir(folders["libnas_input"]):
-        sys.exit(f"Input folder does not exist: {folders['libnas_input']}")
+    if args.update and not os.path.isdir(folders["input_folder"]):
+        sys.exit(f"Input folder does not exist: {folders['input_folder']}")
 
     # Create the local working and log folders (both paths above already exist)
     CoreConfig().verifyFolders()
@@ -93,7 +93,7 @@ def run_pipeline():
     parameters = core_config.requiredValues()
     folders = core_config.requiredFolders()
     logs_folder = folders["logs_folder"]
-    input_folder =folders["input_folder"]
+    local_input_folder = folders["local_input_folder"]
 
     retry_count = 0
     max_retries = parameters['max_retries']  # Maximum number of retries
@@ -110,7 +110,7 @@ def run_pipeline():
     libnas.copy_from_libnas()
     
     # Define the parent input folder
-    textract_ocr.select_image(input_folder)
+    textract_ocr.select_image(local_input_folder)
 
     sort_ocr.start_sorting()
     
