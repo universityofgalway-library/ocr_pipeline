@@ -4,6 +4,22 @@ class CoreConfig:
     """
     A class to manage configuration settings and folder paths required for the OCR processing pipeline.
     """
+
+    # Input/output paths given on the command line (see main.py). They take priority over
+    # input_folder / output_folder below; when they are not given, the values below are used.
+    _path_overrides = {}
+
+    @classmethod
+    def set_path_overrides(cls, input_path=None, output_path=None) -> None:
+        """
+        Use these input/output folders instead of input_folder / output_folder from this file.
+        Arguments left as None keep the value from this file.
+        """
+        cls._path_overrides = {}
+        if input_path:
+            cls._path_overrides["input_folder"] = os.path.abspath(input_path)
+        if output_path:
+            cls._path_overrides["output_folder"] = os.path.abspath(output_path)
     def __init__(self):
         """
         Initialises the coreConfig() class and retrieves folder and configuration details.
@@ -52,9 +68,16 @@ class CoreConfig:
             "overwrite_files" : True, # False to skip file overwrite
 
             # After restructuring, PERMANENTLY delete these folders from the top level
-            # of libnas_output. Set clean_output_folder to False to keep them.
+            # of output_folder. Set clean_output_folder to False to keep them.
             "clean_output_folder" : True,
             "output_cleanup_folders" : ("json", "txt", "jpg"),
+
+            # Update mode (main.py --update / --rebuild): a projects folder on LibNAS is not edited
+            # directly. Each affected project is copied to this machine, updated there, and the
+            # changes are copied back. A path counts as LibNAS if it starts with one of these
+            # drive letters (e.g. "Z:") or contains one of these servers (e.g. \\10.80.210.50\...).
+            # Any other path is treated as a local folder and updated directly.
+            "libnas_locations" : ("10.80.210.50", "Z:"),
             "image_extensions": ('.TIF', '.png', '.jpg', '.jpeg'),
 
 
@@ -71,7 +94,9 @@ class CoreConfig:
         Returns a dictionary of required folder paths for the project.
 
         The dictionary includes:
-            - input_folder: Path for input files, the entry point to the pipeline.
+            - local_input_folder: Local working copy of the input images (copied from input_folder), the entry point to the pipeline.
+            - input_folder: Folder with the images to process (can be on LibNAS). Can be overridden with --input.
+            - output_folder: Folder the results are delivered to (can be on LibNAS). Can be overridden with --output.
             - core_folders: Base path for core folders, all folders below this exists within the core folder.
             - logs_folder: Path for log files.
             - json_folder: Path for JSON files.
@@ -89,8 +114,8 @@ class CoreConfig:
         root_folder = "core_folders"
         # FOLDERS BENEATH ARE CREATED AUTOMATICALLY
         # NAMES CAN BE CHANGED IF REQUIRED, KEYS CANNOT
-        return {
-            "input_folder": "input",
+        folders = {
+            "local_input_folder": "input",
             "processed_folder": f"{root_folder}/success_alto",
             # core folders below
             "core_folders": root_folder,
@@ -109,10 +134,14 @@ class CoreConfig:
             # Paths to the input and output folders 
             # Сan be on the local machine / server / LibNAS 
             # NB! LibNAS causes timeout issues
-            "libnas_input" : r"/Users/chidie/Projects/python/ocr_pipeline/bug_test", 
+            "input_folder" : r"/Users/chidie/Projects/python/ocr_pipeline/bug_test", 
             # OUTPUT MUST BE AN ABSOLUTE PATH!
-            "libnas_output" : r"/Users/chidie/Projects/python/ocr_pipeline/output", 
+            "output_folder" : r"/Users/chidie/Projects/python/ocr_pipeline/output", 
         }
+
+        # Command-line --input / --output take priority over the two paths above
+        folders.update(CoreConfig._path_overrides)
+        return folders
 
 
 
