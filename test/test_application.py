@@ -46,6 +46,8 @@ def temp_config(tmp_path, monkeypatch):
         "output_extension_json": ".json",
         "output_extension_text": ".txt",
         "overwrite_files": True,
+        "clean_output_folder": True,
+        "output_cleanup_folders": ("json", "txt", "jpg"),
         "image_extensions": ('.TIF', '.png', '.jpg', '.jpeg'),
         "low_confidence_error_message": "Low confidence error",
         "exception_save_error_message": "Save error",
@@ -150,7 +152,7 @@ def test_textract_ocr_select_image(temp_config, monkeypatch):
             return dummy_response
     
     # Monkeypatch boto3.client so that TextractOCR uses our dummy client.
-    monkeypatch.setattr("boto3.client", lambda service: DummyTextractClient())
+    monkeypatch.setattr("boto3.client", lambda service, **kwargs: DummyTextractClient())
     
     ocr = TextractOCR()
     # Patch delete_empty_folder to bypass the error in the test environment.

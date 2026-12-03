@@ -49,7 +49,12 @@ class CoreConfig:
             "rename_failed_text" : "txt",
             "output_extension_json" : ".json",
             "output_extension_text" : ".txt",
-            "overwrite_files" : True, # False to skip file overwrite 
+            "overwrite_files" : True, # False to skip file overwrite
+
+            # After restructuring, PERMANENTLY delete these folders from the top level
+            # of libnas_output. Set clean_output_folder to False to keep them.
+            "clean_output_folder" : True,
+            "output_cleanup_folders" : ("json", "txt", "jpg"),
             "image_extensions": ('.TIF', '.png', '.jpg', '.jpeg'),
 
 
