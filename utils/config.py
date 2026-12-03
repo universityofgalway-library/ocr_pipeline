@@ -72,10 +72,12 @@ class CoreConfig:
             "clean_output_folder" : True,
             "output_cleanup_folders" : ("json", "txt", "jpg"),
 
-            # Update mode (main.py --update / --rebuild): copy each affected project to a local
-            # working folder, update it there, then copy the changes back. Useful when the
-            # projects are on LibNAS, which can time out. Can also be switched on with --work-locally.
-            "update_work_locally" : False,
+            # Update mode (main.py --update / --rebuild): a projects folder on LibNAS is not edited
+            # directly. Each affected project is copied to this machine, updated there, and the
+            # changes are copied back. A path counts as LibNAS if it starts with one of these
+            # drive letters (e.g. "Z:") or contains one of these servers (e.g. \\10.80.210.50\...).
+            # Any other path is treated as a local folder and updated directly.
+            "libnas_locations" : ("10.80.210.50", "Z:"),
             "image_extensions": ('.TIF', '.png', '.jpg', '.jpeg'),
 
 

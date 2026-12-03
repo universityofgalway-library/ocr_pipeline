@@ -16,8 +16,8 @@ Classes:
 Usage:
     python main.py                                 # paths from utils/config.py
     python main.py --input IN --output OUT         # paths from the command line
-    python main.py --update [--input IN] [--output PROJECTS] [--dry-run] [--work-locally]
-    python main.py --rebuild [--output PROJECTS] [--dry-run] [--work-locally]
+    python main.py --update [--input IN] [--output PROJECTS] [--dry-run]
+    python main.py --rebuild [--output PROJECTS] [--dry-run]
     python main.py --help                          # all options
 """
 import os
@@ -45,13 +45,10 @@ def parse_args(argv=None):
                       help="rebuild the ALTO XML of every project in the output folder from its existing files (no OCR)")
     parser.add_argument("--dry-run", action="store_true",
                         help="with --update or --rebuild: only report what would happen")
-    parser.add_argument("--work-locally", action="store_true",
-                        help="with --update or --rebuild: update a local copy of each project and copy the changes back "
-                             "(useful on LibNAS; default: update_work_locally in config.py)")
     args = parser.parse_args(argv)
 
-    if (args.dry_run or args.work_locally) and not (args.update or args.rebuild):
-        parser.error("--dry-run and --work-locally can only be used with --update or --rebuild")
+    if args.dry_run and not (args.update or args.rebuild):
+        parser.error("--dry-run can only be used with --update or --rebuild")
     if args.rebuild and args.input:
         parser.error("--rebuild doesn't use --input; it only reads the projects in --output")
     for name in ("input", "output"):
@@ -74,7 +71,8 @@ def run_update_mode(args):
     # Create the local working and log folders (both paths above already exist)
     CoreConfig().verifyFolders()
 
-    updater = ProjectUpdater(work_locally=True if args.work_locally else None, dry_run=args.dry_run)
+    # Projects on LibNAS are updated via a local copy automatically (libnas_locations in config.py)
+    updater = ProjectUpdater(dry_run=args.dry_run)
     report = updater.run_update() if args.update else updater.run_rebuild()
     if report["errors"]:
         sys.exit(1)

@@ -76,7 +76,7 @@ python main.py --update --input "D:/new_pages" --output "D:/ocr_output/0026_p155
 - Pages that fail OCR or have low confidence go to `core_folders/failed_jobs`, as in a normal run.
 - At the end, a report lists the pages added and replaced in each project, the XMLs rebuilt, any gaps in page numbers, and any skipped files. It is also written to `logs/processing.log`.
 - `--dry-run` shows what would happen without running OCR or changing anything in the input or project folders.
-- `--work-locally` updates a local copy of each project and copies the changes back, instead of working directly in the project folders. This can help when the projects are on LibNAS. It can be switched on permanently with `update_work_locally` in `config.py`.
+- **Projects on LibNAS are updated via a local copy, automatically.** If the projects folder path starts with `Z:` or contains `10.80.210.50` (e.g. `\\10.80.210.50\...`), each project being updated is copied to this machine (into `core_folders/update_work`), updated there, and the changed files and new XML are copied back; the local copy is then deleted. Any other path is treated as a local folder and updated directly. The list of LibNAS locations is `libnas_locations` in `config.py`. With `--rebuild`, this means every project in the folder is copied down and back, one at a time.
 - Update mode never runs the output reorganising or cleanup steps of a normal run, so other projects in the folder are not touched.
 
 ## Rebuilding XML for existing projects (`--rebuild`)

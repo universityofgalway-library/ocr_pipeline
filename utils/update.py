@@ -14,6 +14,7 @@ Project folders have the layout the normal pipeline produces:
 Used by main.py --update and main.py --rebuild.
 """
 import os
+import re
 import shutil
 from datetime import datetime
 
@@ -30,7 +31,8 @@ class ProjectUpdater:
             input_folder (str): Folder with the new page images. Defaults to libnas_input from config.py.
             projects_folder (str): Folder with the processed projects. Defaults to libnas_output from config.py.
             work_locally (bool): Update a local copy of each project and copy the changes back.
-                Defaults to update_work_locally from config.py.
+                By default this is decided from the projects folder's path: on for LibNAS
+                (see libnas_locations in config.py), off for local folders.
             dry_run (bool): Only report what would happen; change nothing and run no OCR.
             ocr: Object with a select_image(folder) method. Defaults to TextractOCR (created only when needed).
         """
@@ -40,7 +42,8 @@ class ProjectUpdater:
 
         self.input_folder = input_folder or self.folders["libnas_input"]
         self.projects_folder = projects_folder or self.folders["libnas_output"]
-        self.work_locally = self.parameters["update_work_locally"] if work_locally is None else work_locally
+        self.libnas_locations = self.parameters["libnas_locations"]
+        self.work_locally = self.is_libnas(self.projects_folder) if work_locally is None else work_locally
         self.dry_run = dry_run
         self._ocr = ocr
 
@@ -64,6 +67,21 @@ class ProjectUpdater:
         self.alto = None  # created when first needed
 
     # ------------------------------------------------------------------ helpers
+
+    def is_libnas(self, path: str) -> bool:
+        """
+        True if path is on LibNAS: it starts with one of the drive letters in libnas_locations
+        (e.g. Z:\\projects) or contains one of the servers as a whole path part
+        (e.g. \\\\10.80.210.50\\share or smb://10.80.210.50/share).
+        """
+        path = str(path).strip()
+        for location in self.libnas_locations:
+            if re.fullmatch(r"[A-Za-z]:", location):
+                if path[:2].upper() == location.upper():
+                    return True
+            elif re.search(r"(^|[\\/])" + re.escape(location) + r"($|[\\/])", path, re.IGNORECASE):
+                return True
+        return False
 
     @staticmethod
     def project_of(page_name: str):
@@ -349,9 +367,10 @@ class ProjectUpdater:
     def print_report(self, report: dict, mode: str) -> None:
         title = f"{mode.capitalize()} {'(dry run, nothing changed) ' if self.dry_run else ''}- {datetime.now():%Y-%m-%d %H:%M}"
         self._say(title)
-        self._say(f"  Input:    {self.input_folder}" if mode == "update" else f"  Projects: {self.projects_folder}")
+        where = " (LibNAS: each project is updated in a local copy, then copied back)" if self.work_locally else ""
         if mode == "update":
-            self._say(f"  Projects: {self.projects_folder}")
+            self._say(f"  Input:    {self.input_folder}")
+        self._say(f"  Projects: {self.projects_folder}{where}")
         verb = "would be rebuilt" if self.dry_run else "rebuilt"
 
         if not report["projects"] and not report["errors"]:

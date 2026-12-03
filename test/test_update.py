@@ -196,7 +196,7 @@ def test_dry_run_changes_nothing_and_runs_no_ocr(env, capsys):
     assert "dry run" in capsys.readouterr().out
 
 
-def test_work_locally_gives_the_same_result(env):
+def test_local_copy_gives_the_same_result(env):
     from utils.update import ProjectUpdater
     make_image(str(env["new"] / f"{PROJECT}-0003.jpg"))
 
@@ -312,6 +312,7 @@ def test_command_line_rebuild_uses_output_argument(tmp_path):
 
 def test_command_line_rejects_bad_combinations(tmp_path):
     assert "can only be used with" in run_main(["--dry-run"], cwd=tmp_path).stderr
+    assert "unrecognized arguments: --work-locally" in run_main(["--update", "--work-locally"], cwd=tmp_path).stderr
     assert "does not exist" in run_main(["--update", "--output", str(tmp_path / "nope")], cwd=tmp_path).stderr
     assert "not allowed with" in run_main(["--update", "--rebuild"], cwd=tmp_path).stderr
 
@@ -335,3 +336,52 @@ def test_update_with_real_textract_class(env, monkeypatch):
     xml = env["out"] / PROJECT / f"{PROJECT}.xml"
     assert strings(xml, f"{PROJECT}-0003") == ["from", "textract"]
     assert (env["out"] / PROJECT / "txt" / f"{PROJECT}-0003.txt").read_text() == "from textract"
+
+
+# ---------------------------------------------------------------- LibNAS detection
+
+@pytest.mark.parametrize("path, expected", [
+    (r"Z:\projects\0026_p155_miller_outputs_2026-12-02", True),
+    ("z:/projects", True),
+    (r"\\10.80.210.50\ocr\output", True),
+    ("//10.80.210.50/ocr/output", True),
+    ("smb://10.80.210.50/ocr", True),
+    (r"D:\ocr_output", False),
+    (r"C:\Users\me\Documents", False),
+    (r"\\10.80.210.500\ocr", False),          # a different server
+    (r"D:\backup_10.80.210.50\ocr", False),   # only part of a folder name
+    ("/home/me/output", False),
+])
+def test_libnas_detection(env, path, expected):
+    from utils.update import ProjectUpdater
+    assert ProjectUpdater(ocr=NoOCR()).is_libnas(path) is expected
+
+
+def test_local_copy_is_chosen_from_projects_path(env):
+    from utils.update import ProjectUpdater
+    assert ProjectUpdater(ocr=NoOCR()).work_locally is False                      # tmp folder: local
+    assert ProjectUpdater(projects_folder=r"Z:\projects", ocr=NoOCR()).work_locally is True
+    assert ProjectUpdater(projects_folder=r"\\10.80.210.50\ocr", ocr=NoOCR()).work_locally is True
+
+
+def test_projects_on_libnas_are_updated_via_local_copy(env, monkeypatch):
+    from utils.update import ProjectUpdater
+    env["values"]["libnas_locations"] = (os.path.basename(str(env["out"])),)  # treat the test output folder as LibNAS
+    make_image(str(env["new"] / f"{PROJECT}-0003.jpg"))
+    copies = []
+    real_copytree = shutil.copytree
+
+    def recording_copytree(src, dst, *args, **kwargs):
+        if os.path.dirname(str(src)) == str(env["out"]):   # record project-level copies, not their subfolders
+            copies.append(str(src))
+        return real_copytree(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "copytree", recording_copytree)
+
+    updater = ProjectUpdater(ocr=FakeOCR(env["folders"]))
+    report = updater.run_update()
+
+    assert updater.work_locally is True
+    assert copies == [str(env["out"] / PROJECT)]          # only the project being updated was copied
+    assert report["projects"][PROJECT]["added"] == [f"{PROJECT}-0003"]
+    assert page_ids(env["out"] / PROJECT / f"{PROJECT}.xml")[2] == f"{PROJECT}-0003"
