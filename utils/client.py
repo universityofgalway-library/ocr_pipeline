@@ -165,19 +165,26 @@ class TextractOCR:
         output_directory.mkdir(parents=True, exist_ok=True)
 
         filename = os.path.basename(file_path)
-        
-        # Destination folder 
-        dest_path = os.path.join(output_directory, os.path.basename(file_path))
+        dest_path = output_directory / filename
+
         try:
-            if self.overwrite_files and os.path.exists(dest_path):
-                shutil.rmtree(dest_path)
-                self.log_activity.overwrite(f"File {filename} was overwritten input folder: {output_directory}")
-                
-            shutil.move(file_path, output_directory)
-        except FileExistsError:
-            # os.remove(os.join(output_directory, filename))
-            # else:
-            self.log_activity.overwrite(f"File {filename} already exist in pipeline input folder, (overwrite turned off): {output_directory}")  
+            # shutil.move() does not raise FileExistsError when the target exists,
+            # so check for an existing file explicitly before moving.
+            if dest_path.exists():
+                if not self.overwrite_files:
+                    self.log_activity.overwrite(
+                        f"File {filename} already exists in {output_directory} (overwrite turned off), not moved"
+                    )
+                else:
+                    # The target is normally a single image file, but handle a folder too
+                    if dest_path.is_dir():
+                        shutil.rmtree(dest_path)
+                    else:
+                        dest_path.unlink()
+                    self.log_activity.overwrite(f"File {filename} was overwritten in {output_directory}")
+                    shutil.move(file_path, dest_path)
+            else:
+                shutil.move(file_path, dest_path)
         except Exception as e:
             self.log_activity.error(f"An error occurred while moving {filename} : {str(e)}")
 

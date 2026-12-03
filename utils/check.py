@@ -36,6 +36,8 @@ class CheckEmptyFolder:
         
         # Parameters from config.py 
         self.overwrite_files = self.parameters["overwrite_files"]
+        self.clean_output_folder = self.parameters["clean_output_folder"]
+        self.output_cleanup_folders = self.parameters["output_cleanup_folders"]
     
 
         # Logging initailisation has to come after logs folder name
@@ -160,18 +162,23 @@ class CheckEmptyFolder:
                             for child_item in os.listdir(child_path):
                                 src_path = os.path.join(child_path, child_item)
                                 
-                                dest_path = os.path.join(destination, os.path.basename(src_path))
-                                if self.overwrite_files and os.path.exists(dest_path):
-                                    # Check if dest_path is a directory or file
-                                    if os.path.isdir(dest_path):
-                                        shutil.rmtree(dest_path)
-                                    elif os.path.isfile(dest_path):
-                                        os.remove(dest_path)
-                                    else:
-                                        print(f"Skipping removal for unknown type: {dest_path}")
-                                    
-                                shutil.move(src_path, destination)
-                            os.rmdir(child_path)
+                                dest_path = os.path.join(destination, child_item)
+                                if os.path.exists(dest_path):
+                                    if not self.overwrite_files:
+                                        # Without this, shutil.move() raises shutil.Error and stops the run
+                                        print(f"Skipping {src_path}: {dest_path} already exists (overwrite turned off)")
+                                        self.log_activity.overwrite(
+                                            f"Skipped {src_path}: {dest_path} already exists (overwrite turned off)"
+                                        )
+                                        continue
+                                    self._remove_path_(dest_path)
+                                    self.log_activity.overwrite(f"Overwrote {dest_path} with {src_path}")
+
+                                shutil.move(src_path, dest_path)
+
+                            # Only remove the source folder if everything was moved out of it
+                            if self._is_folder_empty_(child_path):
+                                os.rmdir(child_path)
                         else:
                             # Otherwise, move the entire child directory
                             print(f"Moving directory: {child_path} to {destination}")
@@ -187,37 +194,50 @@ class CheckEmptyFolder:
                 self.log_activity.processing(f"Deleting empty directory: {root}")
                 os.rmdir(root)
         
-        self._is_output_folder_clean_()
-    
-    
+        if self.clean_output_folder:
+            self._is_output_folder_clean_()
+
+
     """
     Private Methods
     """
     def _is_folder_empty_(self, folder_path) -> bool:
         """Check if a given folder is empty."""
         return not any(os.scandir(folder_path))
-    
-    def _is_output_folder_clean_(self):
-        # Get the output folder path from the object attribute
-        output_folder = self.output_folder
 
-        # List of folder names to delete within the output folder.
-        folders_to_delete = [
-            os.path.basename(self.json_folder),
-            os.path.basename(self.text_folder),
-            "jpg" # This should be changes if the target directory changes
-        ]
-        
-        # Iterate over each folder name in the list
-        for folder in folders_to_delete:
-            # Construct the full path to the folder to be deleted by joining the output folder path and the folder name
-            folder_path = os.path.join(output_folder, folder)
-            
-            # Check if the folder actually exists
-            if os.path.exists(folder_path):
-                # If it exists, print a message indicating that the folder will be deleted
+    @staticmethod
+    def _remove_path_(path) -> None:
+        """Delete a file, symlink or folder."""
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path)
+        else:
+            os.remove(path)
+
+    def _is_output_folder_clean_(self) -> None:
+        """
+        Permanently delete the leftover folders listed in config.py
+        ("output_cleanup_folders") from the top level of the output folder.
+        """
+        output_folder = os.path.realpath(self.output_folder)
+
+        # Refuse to run against an obviously wrong output path
+        protected = {os.path.realpath(p) for p in ("/", os.path.expanduser("~"), os.getcwd())}
+        if output_folder in protected:
+            message = f"Output cleanup skipped: refusing to delete inside {output_folder}"
+            print(message)
+            self.log_activity.error(message)
+            return
+
+        for folder in self.output_cleanup_folders:
+            folder_path = os.path.realpath(os.path.join(output_folder, folder))
+
+            # Only ever delete a direct child of the output folder
+            if os.path.dirname(folder_path) != output_folder:
+                self.log_activity.error(f"Output cleanup skipped unsafe entry: {folder!r}")
+                continue
+
+            if os.path.isdir(folder_path):
                 print(f"Deleting folder: {folder_path}")
-                
-                # Recursively delete the folder and all its contents using shutil.rmtree
+                self.log_activity.processing(f"Deleting folder: {folder_path}")
                 shutil.rmtree(folder_path)
 
