@@ -4,6 +4,22 @@ class CoreConfig:
     """
     A class to manage configuration settings and folder paths required for the OCR processing pipeline.
     """
+
+    # Input/output paths given on the command line (see main.py). They take priority over
+    # libnas_input / libnas_output below; when they are not given, the values below are used.
+    _path_overrides = {}
+
+    @classmethod
+    def set_path_overrides(cls, input_path=None, output_path=None) -> None:
+        """
+        Use these input/output folders instead of libnas_input / libnas_output from this file.
+        Arguments left as None keep the value from this file.
+        """
+        cls._path_overrides = {}
+        if input_path:
+            cls._path_overrides["libnas_input"] = os.path.abspath(input_path)
+        if output_path:
+            cls._path_overrides["libnas_output"] = os.path.abspath(output_path)
     def __init__(self):
         """
         Initialises the coreConfig() class and retrieves folder and configuration details.
@@ -55,6 +71,11 @@ class CoreConfig:
             # of libnas_output. Set clean_output_folder to False to keep them.
             "clean_output_folder" : True,
             "output_cleanup_folders" : ("json", "txt", "jpg"),
+
+            # Update mode (main.py --update / --rebuild): copy each affected project to a local
+            # working folder, update it there, then copy the changes back. Useful when the
+            # projects are on LibNAS, which can time out. Can also be switched on with --work-locally.
+            "update_work_locally" : False,
             "image_extensions": ('.TIF', '.png', '.jpg', '.jpeg'),
 
 
@@ -89,7 +110,7 @@ class CoreConfig:
         root_folder = "core_folders"
         # FOLDERS BENEATH ARE CREATED AUTOMATICALLY
         # NAMES CAN BE CHANGED IF REQUIRED, KEYS CANNOT
-        return {
+        folders = {
             "input_folder": "input",
             "processed_folder": f"{root_folder}/success_alto",
             # core folders below
@@ -113,6 +134,10 @@ class CoreConfig:
             # OUTPUT MUST BE AN ABSOLUTE PATH!
             "libnas_output" : r"/Users/chidie/Projects/python/ocr_pipeline/output", 
         }
+
+        # Command-line --input / --output take priority over the two paths above
+        folders.update(CoreConfig._path_overrides)
+        return folders
 
 
 

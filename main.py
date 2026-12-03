@@ -14,32 +14,93 @@ Classes:
     SortOCR: Organises the output files into appropriate directories.
 
 Usage:
-    Run this script to perform OCR processing on images and sort the results into folders.
+    python main.py                                 # paths from utils/config.py
+    python main.py --input IN --output OUT         # paths from the command line
+    python main.py --update [--input IN] [--output PROJECTS] [--dry-run] [--work-locally]
+    python main.py --rebuild [--output PROJECTS] [--dry-run] [--work-locally]
+    python main.py --help                          # all options
 """
+import os
+import sys
 import time
+import argparse
 from datetime import datetime
-from utils.sort import SortOCR
 from utils.config import CoreConfig
-from utils.client import TextractOCR
-from utils.log import LogActivities
-from utils.alto import AltoGenerator
-from utils.libnas import LibNas
-from utils.check import CheckEmptyFolder
 
-# Instantiate and verify all required folders
-core_config = CoreConfig()
-core_config.verifyFolders()
 
-parameters = core_config.requiredValues()
-folders = core_config.requiredFolders()
-logs_folder = folders["logs_folder"]
-input_folder =folders["input_folder"]
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description="OCR images with AWS Textract and produce TXT, JSON and ALTO XML files.",
+        epilog="Paths not given on the command line are taken from utils/config.py (libnas_input / libnas_output).",
+    )
+    parser.add_argument("--input", metavar="FOLDER",
+                        help="folder with the images to process (default: libnas_input in config.py)")
+    parser.add_argument("--output", metavar="FOLDER",
+                        help="folder for the results; with --update or --rebuild, the folder with the processed "
+                             "projects (default: libnas_output in config.py)")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--update", action="store_true",
+                      help="add new or reprocessed pages to existing projects in the output folder and rebuild their ALTO XML")
+    mode.add_argument("--rebuild", action="store_true",
+                      help="rebuild the ALTO XML of every project in the output folder from its existing files (no OCR)")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="with --update or --rebuild: only report what would happen")
+    parser.add_argument("--work-locally", action="store_true",
+                        help="with --update or --rebuild: update a local copy of each project and copy the changes back "
+                             "(useful on LibNAS; default: update_work_locally in config.py)")
+    args = parser.parse_args(argv)
 
-retry_count = 0
-max_retries = parameters['max_retries']  # Maximum number of retries
-retry_delay = parameters['retry_delay']  # Delay in seconds before retrying
+    if (args.dry_run or args.work_locally) and not (args.update or args.rebuild):
+        parser.error("--dry-run and --work-locally can only be used with --update or --rebuild")
+    if args.rebuild and args.input:
+        parser.error("--rebuild doesn't use --input; it only reads the projects in --output")
+    for name in ("input", "output"):
+        folder = getattr(args, name)
+        if folder and not os.path.isdir(folder):
+            parser.error(f"--{name} folder does not exist: {folder}")
+    return args
 
-if __name__ == '__main__':
+
+def run_update_mode(args):
+    from utils.update import ProjectUpdater
+
+    folders = CoreConfig.requiredFolders()
+    projects_folder = folders["libnas_output"]
+    if not os.path.isdir(projects_folder):
+        sys.exit(f"Projects folder does not exist: {projects_folder}")
+    if args.update and not os.path.isdir(folders["libnas_input"]):
+        sys.exit(f"Input folder does not exist: {folders['libnas_input']}")
+
+    # Create the local working and log folders (both paths above already exist)
+    CoreConfig().verifyFolders()
+
+    updater = ProjectUpdater(work_locally=True if args.work_locally else None, dry_run=args.dry_run)
+    report = updater.run_update() if args.update else updater.run_rebuild()
+    if report["errors"]:
+        sys.exit(1)
+
+
+def run_pipeline():
+    from utils.sort import SortOCR
+    from utils.client import TextractOCR
+    from utils.log import LogActivities
+    from utils.alto import AltoGenerator
+    from utils.libnas import LibNas
+    from utils.check import CheckEmptyFolder
+
+    # Instantiate and verify all required folders
+    core_config = CoreConfig()
+    core_config.verifyFolders()
+
+    parameters = core_config.requiredValues()
+    folders = core_config.requiredFolders()
+    logs_folder = folders["logs_folder"]
+    input_folder =folders["input_folder"]
+
+    retry_count = 0
+    max_retries = parameters['max_retries']  # Maximum number of retries
+    retry_delay = parameters['retry_delay']  # Delay in seconds before retrying
+
     # Instantiate required classes
     libnas = LibNas()
     sort_ocr = SortOCR()
@@ -87,3 +148,15 @@ if __name__ == '__main__':
     check.is_core_folder_empty()
     check.is_input_folder_empty()
     check.is_output_folder_structured()
+
+
+if __name__ == '__main__':
+    args = parse_args()
+
+    # Command-line paths take priority over config.py
+    CoreConfig.set_path_overrides(input_path=args.input, output_path=args.output)
+
+    if args.update or args.rebuild:
+        run_update_mode(args)
+    else:
+        run_pipeline()

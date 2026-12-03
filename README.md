@@ -48,6 +48,46 @@ pip install -r requirements.txt
 python main.py
 ```
 
+## Command-line options
+
+Input and output folders can be given on the command line. Anything not given is taken from `utils/config.py` (`libnas_input` / `libnas_output`), so running without options works as before.
+
+```bash
+python main.py                                        # folders from config.py
+python main.py --input "D:/scans/batch_26" --output "D:/ocr_output/batch_26"
+python main.py --help                                 # all options
+```
+
+## Adding pages to existing projects (`--update`)
+
+Use this when new images are added to a project, or when previously failed images have been reprocessed.
+
+```bash
+python main.py --update --input "D:/new_pages" --output "D:/ocr_output/0026_p155_miller_outputs_2026-12-02" --dry-run
+python main.py --update --input "D:/new_pages" --output "D:/ocr_output/0026_p155_miller_outputs_2026-12-02"
+```
+
+- `--output` is the folder that holds the processed projects (one folder per project, each with `jpg/`, `json/`, `txt/` and the project's XML).
+- A page belongs to the project named by everything before the last `-` in its file name: `p155_0020_0001_0002_d001-0003.jpg` goes into the project folder `p155_0020_0001_0002_d001`.
+- Each new page is OCRed, its `jpg`, `json` and `txt` are added to the project, and the project's ALTO XML is rebuilt from scratch from all of its pages, in page order.
+- A page that already exists (e.g. a reprocessed failed image) is overwritten. If the new image has a different extension, the old image is removed.
+- The previous XML is kept as `<project>.xml.bak`. If the rebuild fails, the existing XML is left as it was.
+- Images whose name doesn't match a project folder are not processed; they stay in the input folder and are listed in the report. Images in the input folder are never moved or deleted.
+- Pages that fail OCR or have low confidence go to `core_folders/failed_jobs`, as in a normal run.
+- At the end, a report lists the pages added and replaced in each project, the XMLs rebuilt, any gaps in page numbers, and any skipped files. It is also written to `logs/processing.log`.
+- `--dry-run` shows what would happen without running OCR or changing anything in the input or project folders.
+- `--work-locally` updates a local copy of each project and copies the changes back, instead of working directly in the project folders. This can help when the projects are on LibNAS. It can be switched on permanently with `update_work_locally` in `config.py`.
+- Update mode never runs the output reorganising or cleanup steps of a normal run, so other projects in the folder are not touched.
+
+## Rebuilding XML for existing projects (`--rebuild`)
+
+Rebuilds the ALTO XML of every project in the output folder from the files already there. No OCR is run, so there is no Textract cost. Use it to bring older projects up to the current XML format (element IDs, space positions).
+
+```bash
+python main.py --rebuild --output "D:/ocr_output/0026_p155_miller_outputs_2026-12-02" --dry-run
+python main.py --rebuild --output "D:/ocr_output/0026_p155_miller_outputs_2026-12-02"
+```
+
 ## CoreConfig Class
 
 ## Overview
