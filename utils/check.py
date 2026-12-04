@@ -21,16 +21,23 @@ class CheckEmptyFolder:
          
         core_config = CoreConfig()
         self.folders = core_config.requiredFolders()
+        self.parameters = core_config.requiredValues()
         
 
         # Folders nmaes from config.py
-        
+        self.text_folder = self.folders["text_folder"]
         self.json_folder = self.folders["json_folder"]
         self.logs_folder = self.folders["logs_folder"]
         self.core_folders = self.folders["core_folders"]
         self.input_folder = self.folders["input_folder"]
         self.output_folder = self.folders["libnas_output"]
         self.images_folder = self.folders["images_folder"]
+        
+        
+        # Parameters from config.py 
+        self.overwrite_files = self.parameters["overwrite_files"]
+        self.clean_output_folder = self.parameters["clean_output_folder"]
+        self.output_cleanup_folders = self.parameters["output_cleanup_folders"]
     
 
         # Logging initailisation has to come after logs folder name
@@ -78,7 +85,7 @@ class CheckEmptyFolder:
         for root, dirs, _ in os.walk(self.core_folders, topdown=False):
             for sub_dir in dirs:
                 sub_dir_path = os.path.join(root, sub_dir)
-                if self.is_folder_empty(sub_dir_path):
+                if self._is_folder_empty_(sub_dir_path):
                     print(f"Deleting empty directory: {sub_dir_path}")
                     self.log_activity.processing(f"Deleting empty directory: {sub_dir_path}")
                     os.rmdir(sub_dir_path)
@@ -109,7 +116,7 @@ class CheckEmptyFolder:
         for root, dirs, _ in os.walk(self.input_folder, topdown=False):
             for sub_dir in dirs:
                 sub_dir_path = os.path.join(root, sub_dir)
-                if self.is_folder_empty(sub_dir_path):
+                if self._is_folder_empty_(sub_dir_path):
                     print(f"Deleting empty directory: {sub_dir_path}")
                     self.log_activity.processing(f"Deleting empty directory: {sub_dir_path}")
                     os.rmdir(sub_dir_path)
@@ -154,8 +161,24 @@ class CheckEmptyFolder:
                             self.log_activity.processing(f"Merging directory: {child_path} into {destination}")
                             for child_item in os.listdir(child_path):
                                 src_path = os.path.join(child_path, child_item)
-                                shutil.move(src_path, destination)
-                            os.rmdir(child_path)
+                                
+                                dest_path = os.path.join(destination, child_item)
+                                if os.path.exists(dest_path):
+                                    if not self.overwrite_files:
+                                        # Without this, shutil.move() raises shutil.Error and stops the run
+                                        print(f"Skipping {src_path}: {dest_path} already exists (overwrite turned off)")
+                                        self.log_activity.overwrite(
+                                            f"Skipped {src_path}: {dest_path} already exists (overwrite turned off)"
+                                        )
+                                        continue
+                                    self._remove_path_(dest_path)
+                                    self.log_activity.overwrite(f"Overwrote {dest_path} with {src_path}")
+
+                                shutil.move(src_path, dest_path)
+
+                            # Only remove the source folder if everything was moved out of it
+                            if self._is_folder_empty_(child_path):
+                                os.rmdir(child_path)
                         else:
                             # Otherwise, move the entire child directory
                             print(f"Moving directory: {child_path} to {destination}")
@@ -170,8 +193,51 @@ class CheckEmptyFolder:
                 print(f"Deleting empty directory: {root}")
                 self.log_activity.processing(f"Deleting empty directory: {root}")
                 os.rmdir(root)
-    
-    
-    def is_folder_empty(self, folder_path) -> bool:
+        
+        if self.clean_output_folder:
+            self._is_output_folder_clean_()
+
+
+    """
+    Private Methods
+    """
+    def _is_folder_empty_(self, folder_path) -> bool:
         """Check if a given folder is empty."""
         return not any(os.scandir(folder_path))
+
+    @staticmethod
+    def _remove_path_(path) -> None:
+        """Delete a file, symlink or folder."""
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path)
+        else:
+            os.remove(path)
+
+    def _is_output_folder_clean_(self) -> None:
+        """
+        Permanently delete the leftover folders listed in config.py
+        ("output_cleanup_folders") from the top level of the output folder.
+        """
+        output_folder = os.path.realpath(self.output_folder)
+
+        # Refuse to run against an obviously wrong output path
+        protected = {os.path.realpath(p) for p in ("/", os.path.expanduser("~"), os.getcwd())}
+        if output_folder in protected:
+            message = f"Output cleanup skipped: refusing to delete inside {output_folder}"
+            print(message)
+            self.log_activity.error(message)
+            return
+
+        for folder in self.output_cleanup_folders:
+            folder_path = os.path.realpath(os.path.join(output_folder, folder))
+
+            # Only ever delete a direct child of the output folder
+            if os.path.dirname(folder_path) != output_folder:
+                self.log_activity.error(f"Output cleanup skipped unsafe entry: {folder!r}")
+                continue
+
+            if os.path.isdir(folder_path):
+                print(f"Deleting folder: {folder_path}")
+                self.log_activity.processing(f"Deleting folder: {folder_path}")
+                shutil.rmtree(folder_path)
+

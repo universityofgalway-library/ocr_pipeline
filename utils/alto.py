@@ -96,7 +96,7 @@ class AltoGenerator():
                             shutil.move(os.path.join(top_json_folder_path,folder), new_failed_folder)
 
                 # Extract all JSON file names (without extension) from the current subfolder
-                json_files = [os.path.splitext(f)[0] for f in os.listdir(json_subfolder_path) if f.endswith(self.output_extension_json)]
+                json_files = sorted((os.path.splitext(f)[0] for f in os.listdir(json_subfolder_path) if f.endswith(self.output_extension_json)), key=self.page_sort_key)
 
                 # Code to move JSON and images to failed folder if either fails
                 if not json_files:
@@ -287,14 +287,42 @@ class AltoGenerator():
                 string_count = -1
                 cblock_count = 0
 
-                # Calculate the VPOS, HPOS, Width and Height 
-                self.calculate_positions(data, image_width, image_height, print_space, line_count, string_count, cblock_count)   
+                # Calculate the VPOS, HPOS, Width and Height.
+                # Element IDs are built on the page ID, so they are unique across the whole file.
+                self.calculate_positions(data, image_width, image_height, print_space, line_count, string_count, cblock_count, json_file_name)
 
-    def calculate_positions(self, data, image_width, image_height, print_space, line_count, string_count, cblock_count):
+    @staticmethod
+    def page_sort_key(page_name: str):
+        """
+        Sort key that orders pages by their page number as a number, not as text,
+        so 0999 < 1000 < 10000 on every operating system. Names without a numeric
+        page number sort after numbered ones, alphabetically.
+        """
+        project, _, page_number = page_name.rpartition("-")
+        if page_number.isdigit():
+            return (project, 0, int(page_number), page_name)
+        return (project, 1, 0, page_name)
+
+    def calculate_positions(self, data, image_width, image_height, print_space, line_count, string_count, cblock_count, page_id):
+        """
+        Add the ComposedBlock / TextBlock / TextLine / String elements for one page.
+
+        Each element's ID is its parent's ID plus its own short ID, joined with "_", e.g.
+            page:          p155_0020_0001_0002_d001-0002
+            ComposedBlock: p155_0020_0001_0002_d001-0002_cb1
+            TextBlock:     p155_0020_0001_0002_d001-0002_cb1_b1
+            TextLine:      p155_0020_0001_0002_d001-0002_cb1_b1_l1
+            String:        p155_0020_0001_0002_d001-0002_cb1_b1_l1_s14
+        The numbers are the same per-page counters as before.
+        """
         for block in data['Blocks']:
                 if block['BlockType'] == 'LINE':
+                    cblock_id = f"{page_id}_cb{cblock_count}"
+                    text_block_id = f"{cblock_id}_b{line_count}"
+                    text_line_id = f"{text_block_id}_l{line_count}"
+
                     composed_block = SubElement(print_space, "ComposedBlock", attrib={
-                        'ID': f"cblock_{cblock_count}",
+                        'ID': cblock_id,
                         'HPOS': str(math.ceil(block['Geometry']['BoundingBox']['Left'] * image_width) ),
                         'VPOS': str(math.ceil(block['Geometry']['BoundingBox']['Top'] * image_height) ),
                         'WIDTH': str(math.ceil(block['Geometry']['BoundingBox']['Width'] * image_width) ),
@@ -303,7 +331,7 @@ class AltoGenerator():
                     cblock_count += 1
 
                     text_block = SubElement(composed_block, "TextBlock", attrib={
-                        'ID': f"block_{line_count}",
+                        'ID': text_block_id,
                         'HPOS': str(math.ceil(block['Geometry']['BoundingBox']['Left'] * image_width) ),
                         'VPOS': str(math.ceil(block['Geometry']['BoundingBox']['Top'] * image_height) ),
                         'WIDTH': str(math.ceil(block['Geometry']['BoundingBox']['Width'] * image_width) ),
@@ -311,7 +339,7 @@ class AltoGenerator():
                     })
 
                     text_line = SubElement(text_block, "TextLine", attrib={
-                        'ID': f"line_{line_count}",
+                        'ID': text_line_id,
                         'HPOS': str(math.ceil(block['Geometry']['BoundingBox']['Left'] * image_width) ),
                         'VPOS': str(math.ceil(block['Geometry']['BoundingBox']['Top'] * image_height) ),
                         'WIDTH': str(math.ceil(block['Geometry']['BoundingBox']['Width'] * image_width) ),
@@ -325,7 +353,7 @@ class AltoGenerator():
                             string_count += 1
 
                             string = SubElement(text_line, "String", attrib={
-                                'ID': f"string_{string_count}",
+                                'ID': f"{text_line_id}_s{string_count}",
                                 'HPOS': str(math.ceil(word['Geometry']['BoundingBox']['Left'] * image_width)),
                                 'VPOS': str(math.ceil(word['Geometry']['BoundingBox']['Top'] * image_height)),
                                 'WIDTH': str(math.ceil(word['Geometry']['BoundingBox']['Width'] * image_width)),
@@ -337,10 +365,13 @@ class AltoGenerator():
                             if index < len(block['Relationships'][0]['Ids']) - 1:
                                 next_word = next((word for word in data['Blocks'] if word['Id'] == block['Relationships'][0]['Ids'][index + 1]), None)
                                 if next_word:
-                                    sp_width = next_word['Geometry']['BoundingBox']['Left'] - (
-                                            word['Geometry']['BoundingBox']['Left'] + word['Geometry']['BoundingBox']['Width'])
+                                    # The space starts where this word ends and runs to where the next word
+                                    # starts, using the same pixel values written on the String elements.
+                                    word_end = int(string.get('HPOS')) + int(string.get('WIDTH'))
+                                    next_word_start = math.ceil(next_word['Geometry']['BoundingBox']['Left'] * image_width)
+                                    sp_width = max(0, next_word_start - word_end)  # 0 if the words overlap
                                     sp = SubElement(text_line, "SP", attrib={
-                                        'WIDTH': str(math.ceil(sp_width * image_width)),
+                                        'WIDTH': str(sp_width),
                                         'VPOS': str(math.ceil(word['Geometry']['BoundingBox']['Top'] * image_height)),
-                                        'HPOS': str(math.ceil(word['Geometry']['BoundingBox']['Left'] + word['Geometry']['BoundingBox']['Width'] * image_width))
+                                        'HPOS': str(word_end)
                                     })
