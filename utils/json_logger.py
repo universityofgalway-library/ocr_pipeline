@@ -3,6 +3,7 @@ import json
 import shutil
 from datetime import datetime
 from utils.config import CoreConfig
+from utils.log import log_file_name
 
 
 class JsonLogger():
@@ -15,11 +16,12 @@ class JsonLogger():
         # Initialisation of required folders and parameters
         core_config = CoreConfig()
         self.folders = core_config.requiredFolders()    
-        self.json_log_path = self.folders["json_log_path"]
+        self.logs_folder = self.folders["logs_folder"]
 
 
     def log_error_as_json(self, error_message: str, split_file_name: str) -> None:
-        json_log_file = os.path.join(self.json_log_path, "failed_jobs_log.json")
+        os.makedirs(self.logs_folder, exist_ok=True)
+        json_log_file = os.path.join(self.logs_folder, log_file_name("failed_jobs_log.json"))
         current_date = datetime.now().strftime("%Y-%m-%d")
         log_data = {}
 

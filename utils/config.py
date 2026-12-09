@@ -1,4 +1,12 @@
 import os
+from datetime import datetime
+
+# Set once, when the pipeline starts, so every log file and folder from one run carries the
+# same date/time, even if the run continues past midnight.
+RUN_STARTED = datetime.now()
+RUN_DATE = RUN_STARTED.strftime("%Y-%m-%d")                # used in the failed_jobs folder name
+RUN_TIMESTAMP = RUN_STARTED.strftime("%Y-%m-%d_%H-%M-%S")  # used in log file names (no ":" on Windows)
+
 
 class CoreConfig:
     """
@@ -120,16 +128,18 @@ class CoreConfig:
             # core folders below
             "core_folders": root_folder,
             "logs_folder": f"logs",
-            "json_log_path" : f"failed_jobs",
+            # Everything that failed on a given day, outside core_folders so core_folders can
+            # always be removed at the end of a run. One folder per day: failed_jobs_YYYY-MM-DD
+            "failed_jobs_folder": f"failed_jobs_{RUN_DATE}",
             "text_folder": f"{root_folder}/txt",
             "json_folder": f"{root_folder}/json",
             "images_folder": f"{root_folder}/images",
             "json_sorter" : f"{root_folder}/json_sorter",
             "text_sorter" : f"{root_folder}/text_sorter",
-            "failed_folder": f"{root_folder}/failed_jobs/alto",
+            "failed_folder": f"failed_jobs_{RUN_DATE}/alto",
             "images_sorter" : f"{root_folder}/images_sorter",
-            "failed_ocr_folder": f"{root_folder}/failed_jobs/jpg",
-            "low_confidence_folder": f"{root_folder}/failed_jobs/jpg",
+            "failed_ocr_folder": f"failed_jobs_{RUN_DATE}/jpg",
+            "low_confidence_folder": f"failed_jobs_{RUN_DATE}/jpg",
             
             # Paths to the input and output folders 
             # Сan be on the local machine / server / LibNAS 

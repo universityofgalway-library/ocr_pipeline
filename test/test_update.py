@@ -78,7 +78,7 @@ class NoOCR:
 @pytest.fixture
 def env(monkeypatch, tmp_path):
     """Pipeline folders in tmp_path, plus an output folder holding two processed projects."""
-    keys = ["local_input_folder", "processed_folder", "core_folders", "logs_folder", "json_log_path", "text_folder",
+    keys = ["local_input_folder", "processed_folder", "core_folders", "logs_folder", "failed_jobs_folder", "text_folder",
             "json_folder", "images_folder", "json_sorter", "text_sorter", "failed_folder", "images_sorter",
             "failed_ocr_folder", "low_confidence_folder"]
     folders = {k: str(tmp_path / "pipeline" / k) for k in keys}
@@ -583,12 +583,14 @@ def test_no_empty_local_folders_left_after_an_error(tmp_path):
 
 def test_cleanup_keeps_folders_that_hold_files(env):
     import main
-    # Use the real layout from config.py: working folders inside core_folders
-    core = env["folders"]["core_folders"]
-    for key, rel in (("json_sorter", "json_sorter"), ("text_sorter", "text_sorter"), ("images_sorter", "images_sorter"),
-                     ("failed_ocr_folder", "failed_jobs/jpg"), ("failed_folder", "failed_jobs/alto")):
+    # Use the real layout from config.py: working folders inside core_folders,
+    # failed items in the dated failed_jobs folder next to it
+    core, failed_jobs = env["folders"]["core_folders"], env["folders"]["failed_jobs_folder"]
+    for key, parent, rel in (("json_sorter", core, "json_sorter"), ("text_sorter", core, "text_sorter"),
+                             ("images_sorter", core, "images_sorter"),
+                             ("failed_ocr_folder", failed_jobs, "jpg"), ("failed_folder", failed_jobs, "alto")):
         shutil.rmtree(env["folders"][key])
-        env["folders"][key] = os.path.join(core, rel)
+        env["folders"][key] = os.path.join(parent, rel)
         os.makedirs(env["folders"][key], exist_ok=True)
     failed = os.path.join(env["folders"]["failed_ocr_folder"], f"{PROJECT}-0005.jpg")
     make_image(failed)
@@ -599,5 +601,6 @@ def test_cleanup_keeps_folders_that_hold_files(env):
     assert os.path.exists(failed)                                  # failed image kept
     assert not os.path.exists(env["folders"]["local_input_folder"])
     assert not os.path.exists(env["folders"]["json_sorter"])
+    assert not os.path.exists(core)                                  # nothing failed is kept in core_folders now
     assert not os.path.exists(env["folders"]["failed_folder"])       # empty sibling of the kept folder
-    assert not os.path.exists(env["folders"]["json_log_path"])
+    assert os.path.exists(failed_jobs)                               # still holds the failed image

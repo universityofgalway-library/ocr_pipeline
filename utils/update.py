@@ -460,7 +460,7 @@ class ProjectUpdater:
         for project, error in report["errors"].items():
             self._say(f"  {project}: FAILED, existing files left as they were ({error})")
         if report["failed"]:
-            self._say(f"  OCR failed or low confidence, see failed_jobs ({len(report['failed'])}): {', '.join(report['failed'])}")
+            self._say(f"  OCR failed or low confidence, see {self.folders['failed_jobs_folder']} ({len(report['failed'])}): {', '.join(report['failed'])}")
         if report["unmatched"]:
             self._say(f"  No matching project, left in input ({len(report['unmatched'])}): {', '.join(report['unmatched'])}")
         if report.get("deleted"):

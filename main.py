@@ -66,9 +66,9 @@ def parse_args(argv=None):
 def remove_empty_local_folders():
     """
     Remove every empty local working folder at the end of a run: empty subfolders of
-    core_folders and the local input folder, then those folders themselves, and the
-    failed_jobs and logs folders, if they are empty. Folders that still hold files,
-    such as images that failed OCR, are kept.
+    core_folders, the local input folder and today's failed_jobs folder, then those
+    folders themselves, and the logs folder if it is empty. Folders that still hold
+    files, such as images that failed OCR, are kept.
     """
     from utils.check import CheckEmptyFolder
 
@@ -78,10 +78,13 @@ def remove_empty_local_folders():
         check.is_core_folder_empty()
     if os.path.isdir(folders["local_input_folder"]):
         check.is_input_folder_empty()
-    for key in ("json_log_path", "logs_folder"):
+    for key in ("failed_jobs_folder", "logs_folder"):
         path = folders[key]
-        if os.path.isdir(path) and not os.listdir(path):
-            os.rmdir(path)
+        if not os.path.isdir(path):
+            continue
+        for root, _, _ in os.walk(path, topdown=False):   # deepest folders first, then path itself
+            if not os.listdir(root):
+                os.rmdir(root)
 
 
 def run_update_mode(args):
