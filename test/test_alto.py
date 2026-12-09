@@ -33,7 +33,7 @@ def textract_json(lines):
 
 def build_project(monkeypatch, tmp_path, pages):
     folders = {k: str(tmp_path / k) for k in [
-        "local_input_folder", "processed_folder", "core_folders", "logs_folder", "json_log_path",
+        "local_input_folder", "processed_folder", "core_folders", "logs_folder", "failed_jobs_folder",
         "text_folder", "json_folder", "images_folder", "json_sorter", "text_sorter",
         "failed_folder", "images_sorter", "failed_ocr_folder", "low_confidence_folder",
         "input_folder", "output_folder",

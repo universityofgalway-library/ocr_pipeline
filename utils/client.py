@@ -29,7 +29,6 @@ class TextractOCR:
         
         # Folders nmaes from config.py
         self.logs_folder = self.folders["logs_folder"]
-        self.json_log_path = self.folders["json_log_path"]
         self.json_sorter = self.folders["json_sorter"]
         self.text_sorter = self.folders["text_sorter"]
         self.images_sorter = self.folders["images_sorter"]

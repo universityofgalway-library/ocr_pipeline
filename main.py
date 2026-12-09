@@ -66,9 +66,9 @@ def parse_args(argv=None):
 def remove_empty_local_folders():
     """
     Remove every empty local working folder at the end of a run: empty subfolders of
-    core_folders and the local input folder, then those folders themselves, and the
-    failed_jobs and logs folders, if they are empty. Folders that still hold files,
-    such as images that failed OCR, are kept.
+    core_folders, the local input folder and today's failed_jobs folder, then those
+    folders themselves, and the logs folder if it is empty. Folders that still hold
+    files, such as images that failed OCR, are kept.
     """
     from utils.check import CheckEmptyFolder
 
@@ -78,10 +78,63 @@ def remove_empty_local_folders():
         check.is_core_folder_empty()
     if os.path.isdir(folders["local_input_folder"]):
         check.is_input_folder_empty()
-    for key in ("json_log_path", "logs_folder"):
+    for key in ("failed_jobs_folder", "logs_folder"):
         path = folders[key]
-        if os.path.isdir(path) and not os.listdir(path):
-            os.rmdir(path)
+        if not os.path.isdir(path):
+            continue
+        for root, _, _ in os.walk(path, topdown=False):   # deepest folders first, then path itself
+            if not os.listdir(root):
+                os.rmdir(root)
+
+
+def generate_alto_with_retries(check, log_activity, max_retries, retry_delay, generate=None, sleep=time.sleep):
+    """
+    Generate ALTO XML for everything in the core JSON / images folders, retrying after errors.
+
+    Returns True if there was something to process, False if the folders were empty from the start.
+    Only the second case is logged as an error.
+
+    Note: check.is_json_folder_empty() and check.is_images_folder_empty() return True when the
+    folders still HOLD batches to process, despite their names.
+    """
+    if generate is None:
+        from utils.alto import AltoGenerator
+        generate = AltoGenerator
+
+    def has_work():
+        return check.is_json_folder_empty() and check.is_images_folder_empty()
+
+    had_work = has_work()
+    if not had_work:
+        log_activity.error(
+            f"Nothing to generate ALTO XML from: the JSON / images folders are empty ... {datetime.now()}. "
+            "Check that the input folder has images, and see the failed_jobs folder for images that failed OCR."
+        )
+        return False
+
+    retry_count = 0
+    while retry_count < max_retries:
+        try:
+            while has_work():
+                current_datetime = datetime.now()
+                print(f'Grab a cup of coffee, I am still running ... {current_datetime} ')
+                log_activity.processing(f'Grab a cup of coffee, I am still running ... {current_datetime} ')
+
+                # Begin ALTO XML generation
+                generate()
+
+                sleep(3)
+            log_activity.processing(f"ALTO XML generation finished ... {datetime.now()}")
+            break  # Done
+        except (ValueError, FileNotFoundError) as e:
+            log_activity.error(f"Error encountered: {e}")
+            retry_count += 1
+            if retry_count < max_retries:
+                log_activity.error(f"Retrying in {retry_delay} seconds...")
+                sleep(retry_delay)
+    else:
+        log_activity.error(f"Failed to run after {max_retries} retries. Exiting.")
+    return True
 
 
 def run_update_mode(args):
@@ -127,7 +180,6 @@ def run_pipeline():
     logs_folder = folders["logs_folder"]
     local_input_folder = folders["local_input_folder"]
 
-    retry_count = 0
     max_retries = parameters['max_retries']  # Maximum number of retries
     retry_delay = parameters['retry_delay']  # Delay in seconds before retrying
 
@@ -147,29 +199,8 @@ def run_pipeline():
     sort_ocr.start_sorting()
     
 
-    while retry_count < max_retries:
-        try:
-            while check.is_json_folder_empty() and check.is_images_folder_empty():
-                current_datetime = datetime.now()
-                print(f'Grab a cup of coffee, I am still running ... {current_datetime} ') 
-                log_activity.processing(f'Grab a cup of coffee, I am still running ... {current_datetime} ')
-                
-                # Begin ALTO XML generation
-                AltoGenerator()  
-            
-                time.sleep(3)
-            else:
-                current_datetime = datetime.now()
-                log_activity.error(f'The Pipeline failed to run, because the JSON / Images folder is empty ... {current_datetime} ')
-                break  # Exit the retry loop if successful
-        except (ValueError, FileNotFoundError) as e:
-            log_activity.error(f"Error encountered: {e}")
-            retry_count += 1
-            if retry_count < max_retries:
-                log_activity.error(f"Retrying in {retry_delay} seconds...")
-                time.sleep(retry_delay)
-    else:
-        log_activity.error(f"Failed to run after {max_retries} retries. Exiting.")
+    # Generate ALTO XML, retrying after errors
+    generate_alto_with_retries(check, log_activity, max_retries, retry_delay, generate=AltoGenerator)
 
     # Return processed files to libNas
     libnas.send_to_libnas()
