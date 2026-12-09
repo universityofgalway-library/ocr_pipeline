@@ -386,13 +386,35 @@ class ProjectUpdater:
                     self.log_activity.error(f"Not deleted from input, no matching copy in the project: {src}")
             except OSError as e:
                 self.log_activity.error(f"Could not delete {src} from input: {e}")
-        for root, _, _ in os.walk(self.input_folder, topdown=False):
-            if root != self.input_folder and not os.listdir(root):
-                try:
-                    os.rmdir(root)
-                except OSError:
-                    pass
+        self._remove_emptied_folders(deleted)
         return deleted
+
+    # Files that operating systems create by themselves; a folder holding only these counts as empty
+    SYSTEM_FILES = {"thumbs.db", "desktop.ini", ".ds_store", "ehthumbs.db"}
+
+    def _remove_emptied_folders(self, deleted_files: list) -> None:
+        """
+        Remove input subfolders that are empty after deleting deleted_files, working up from the
+        deepest folder. Only folders that held a deleted file, and their parents, are checked, so
+        folders that were already empty before the run are left alone. The input folder itself is kept.
+        """
+        input_root = os.path.normcase(os.path.realpath(self.input_folder))
+        candidates = set()
+        for path in deleted_files:
+            folder = os.path.dirname(os.path.realpath(path))
+            while os.path.normcase(folder).startswith(input_root + os.sep):
+                candidates.add(folder)
+                folder = os.path.dirname(folder)
+        for folder in sorted(candidates, key=len, reverse=True):   # deepest first
+            try:
+                entries = os.listdir(folder)
+                if any(e.lower() not in self.SYSTEM_FILES for e in entries):
+                    continue
+                for e in entries:
+                    os.remove(os.path.join(folder, e))
+                os.rmdir(folder)
+            except OSError as e:
+                self.log_activity.error(f"Could not remove empty input folder {folder}: {e}")
 
     def run_rebuild(self) -> dict:
         """Rebuild the XML of every project in the projects folder from its existing files. No OCR."""

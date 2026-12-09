@@ -499,3 +499,50 @@ def test_command_line_update_with_delete_processed(tmp_path):
 
     result = run_main(["--update", "--input", str(out / PROJECT), "--output", str(out)], cwd=tmp_path)
     assert result.returncode != 0 and "separate folders" in result.stderr
+
+
+def test_delete_processed_removes_nested_emptied_folders(env):
+    from utils.update import ProjectUpdater
+    make_image(str(env["new"] / "batch" / "box1" / "scans" / f"{PROJECT}-0003.jpg"))
+    make_image(str(env["new"] / "batch" / "box2" / f"{PROJECT}-0005.jpg"))      # fails OCR, stays
+
+    ProjectUpdater(ocr=FakeOCR(env["folders"], fail={f"{PROJECT}-0005"}), delete_processed=True).run_update()
+
+    assert not (env["new"] / "batch" / "box1").exists()                  # emptied, removed with its subfolder
+    assert (env["new"] / "batch" / "box2" / f"{PROJECT}-0005.jpg").exists()
+    assert (env["new"] / "batch").exists()                                # still holds box2
+
+
+def test_delete_processed_treats_system_files_as_empty(env):
+    from utils.update import ProjectUpdater
+    folder = env["new"] / "batch"
+    make_image(str(folder / f"{PROJECT}-0003.jpg"))
+    (folder / "Thumbs.db").write_bytes(b"x")
+    (folder / "desktop.ini").write_text("x")
+    (folder / ".DS_Store").write_bytes(b"x")
+
+    ProjectUpdater(ocr=FakeOCR(env["folders"]), delete_processed=True).run_update()
+
+    assert not folder.exists()
+
+
+def test_delete_processed_keeps_folders_with_other_files(env):
+    from utils.update import ProjectUpdater
+    folder = env["new"] / "batch"
+    make_image(str(folder / f"{PROJECT}-0003.jpg"))
+    (folder / "notes.txt").write_text("keep me")
+
+    ProjectUpdater(ocr=FakeOCR(env["folders"]), delete_processed=True).run_update()
+
+    assert (folder / "notes.txt").exists()
+
+
+def test_delete_processed_leaves_unrelated_empty_folders(env):
+    from utils.update import ProjectUpdater
+    (env["new"] / "already_empty").mkdir(parents=True)
+    make_image(str(env["new"] / "batch" / f"{PROJECT}-0003.jpg"))
+
+    ProjectUpdater(ocr=FakeOCR(env["folders"]), delete_processed=True).run_update()
+
+    assert not (env["new"] / "batch").exists()
+    assert (env["new"] / "already_empty").exists()
