@@ -48,6 +48,50 @@ pip install -r requirements.txt
 python main.py
 ```
 
+## Command-line options
+
+Input and output folders can be given on the command line. Anything not given is taken from `utils/config.py` (`input_folder` / `output_folder`), so running without options works as before.
+
+```bash
+python main.py                                        # folders from config.py
+python main.py --input "D:/scans/batch_26" --output "D:/ocr_output/batch_26"
+python main.py --help                                 # all options
+```
+
+## Adding pages to existing projects (`--update`)
+
+Use this when new images are added to a project, or when previously failed images have been reprocessed.
+
+```bash
+python main.py --update --input "D:/new_pages" --output "D:/ocr_output/0026_p155_miller_outputs_2026-12-02" --dry-run
+python main.py --update --input "D:/new_pages" --output "D:/ocr_output/0026_p155_miller_outputs_2026-12-02"
+python main.py --update --input "D:/new_pages" --output "D:/ocr_output/0026_p155_miller_outputs_2026-12-02" --delete-processed
+```
+
+- `--output` is the folder that holds the processed projects (one folder per project, each with `jpg/`, `json/`, `txt/` and the project's XML).
+- A page belongs to the project named by everything before the last `-` in its file name: `p155_0020_0001_0002_d001-0003.jpg` goes into the project folder `p155_0020_0001_0002_d001`.
+- Each new page is OCRed, its `jpg`, `json` and `txt` are added to the project, and the project's ALTO XML is rebuilt from scratch from all of its pages, in page order.
+- A page that already exists (e.g. a reprocessed failed image) is overwritten. If the new image has a different extension, the old image is removed.
+- The previous XML is kept as `<project>.xml.bak`. If the rebuild fails, the existing XML is left as it was.
+- Images whose name doesn't match a project folder are not processed; they stay in the input folder and are listed in the report.
+- By default, images in the input folder are never moved or deleted. Add `--delete-processed` to delete each image from the input folder once its page has been added to its project and the project's XML has been rebuilt; any subfolder left empty by the deletions is removed too, including nested ones (a folder holding only system files such as `Thumbs.db`, `desktop.ini` or `.DS_Store` counts as empty). Folders that were already empty before the run, and the input folder itself, are kept. Images that failed OCR, have no matching project, are duplicates (the same page name found twice in the input; only the first one, in folder and file name order, is used), or belong to a project whose update failed are kept, so after the run the input folder holds only what still needs attention. An image is only deleted if its copy is in the project's `jpg` folder with the same size. With `--dry-run`, the report lists what would be deleted. `--delete-processed` only works with `--update`.
+- The input folder and the projects folder must be separate (neither inside the other); update mode stops with an error otherwise.
+- Pages that fail OCR or have low confidence go to `core_folders/failed_jobs`, as in a normal run.
+- At the end, a report lists the pages added and replaced in each project, the XMLs rebuilt, any gaps in page numbers, and any skipped files. It is also written to `logs/processing.log`.
+- `--dry-run` shows what would happen without running OCR or changing anything in the input or project folders.
+- **Projects on LibNAS are updated via a local copy, automatically.** If the projects folder path starts with `Z:` or contains `10.80.210.50` (e.g. `\\10.80.210.50\...`), each project being updated is copied to this machine (into `core_folders/update_work`), updated there, and the changed files and new XML are copied back; the local copy is then deleted. Any other path is treated as a local folder and updated directly. The list of LibNAS locations is `libnas_locations` in `config.py`. With `--rebuild`, this means every project in the folder is copied down and back, one at a time.
+- Update mode never runs the output reorganising or cleanup steps of a normal run, so other projects in the folder are not touched.
+- At the end of every run (normal, `--update` or `--rebuild`, including dry runs and runs that stop with an error), all empty local working folders are removed: `core_folders` and its subfolders, `input`, and `failed_jobs`. Folders that still hold files, such as images that failed OCR, are kept.
+
+## Rebuilding XML for existing projects (`--rebuild`)
+
+Rebuilds the ALTO XML of every project in the output folder from the files already there. No OCR is run, so there is no Textract cost. Use it to bring older projects up to the current XML format (element IDs, space positions).
+
+```bash
+python main.py --rebuild --output "D:/ocr_output/0026_p155_miller_outputs_2026-12-02" --dry-run
+python main.py --rebuild --output "D:/ocr_output/0026_p155_miller_outputs_2026-12-02"
+```
+
 ## CoreConfig Class
 
 ## Overview
@@ -70,7 +114,7 @@ The `CoreConfig` class defines a set of folder paths required for the OCR proces
 
 Below is the default folder structure created and managed by the `CoreConfig` class:
 
-- `input_folder`: Path for input files, the entry point to the pipeline.
+- `local_input_folder`: Local working copy of the input images (copied from `input_folder`), the entry point to the pipeline.
 - `core_folders`: Base path for core folders, containing all subsequent folders.
 - `logs_folder`: Path for log files.
 - `json_folder`: Path for JSON files.
@@ -84,10 +128,10 @@ Below is the default folder structure created and managed by the `CoreConfig` cl
 
 ### Customising Input and Output Paths
 
-The `CoreConfig` class also includes specific paths for input and output folders on LIBNAS system. By default, these paths are set as follows:
+The `CoreConfig` class also includes the paths of the input and output folders, which can be on the LibNAS system (`input_folder` and `output_folder`; called `libnas_input` and `libnas_output` before). They can also be given on the command line with `--input` and `--output`. For example:
 
 ```python
-"libnas_input": r"z:\\OCR outputs\\p155_kerby_miller\\Letters\\ocr_test\\input",
-"libnas_output": r"z:\\OCR outputs\\p155_kerby_miller\\Letters\\ocr_test\\output",
+"input_folder": r"z:\\OCR outputs\\p155_kerby_miller\\Letters\\ocr_test\\input",
+"output_folder": r"z:\\OCR outputs\\p155_kerby_miller\\Letters\\ocr_test\\output",
 ```
 Make changes to match your desire path on LIBNAS.

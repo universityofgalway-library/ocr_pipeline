@@ -8,7 +8,7 @@ from utils.config import CoreConfig
 
 def make_config(monkeypatch, tmp_path, overwrite=True, clean=True, output=None):
     folders = {
-        "input_folder": str(tmp_path / "input"),
+        "local_input_folder": str(tmp_path / "input"),
         "processed_folder": str(tmp_path / "core/success_alto"),
         "core_folders": str(tmp_path / "core"),
         "logs_folder": str(tmp_path / "logs"),
@@ -22,8 +22,8 @@ def make_config(monkeypatch, tmp_path, overwrite=True, clean=True, output=None):
         "images_sorter": str(tmp_path / "core/images_sorter"),
         "failed_ocr_folder": str(tmp_path / "core/failed_jobs/jpg"),
         "low_confidence_folder": str(tmp_path / "core/failed_jobs/jpg"),
-        "libnas_input": str(tmp_path / "libnas_input"),
-        "libnas_output": output or str(tmp_path / "out"),
+        "input_folder": str(tmp_path / "input_folder"),
+        "output_folder": output or str(tmp_path / "out"),
     }
     values = dict(CoreConfig.requiredValues())
     values["overwrite_files"] = overwrite

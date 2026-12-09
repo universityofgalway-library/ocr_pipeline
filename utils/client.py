@@ -189,7 +189,7 @@ class TextractOCR:
             self.log_activity.error(f"An error occurred while moving {filename} : {str(e)}")
 
         # Delete directory if its empty
-        directory_moved = Path("input") / directory_name
+        directory_moved = Path(self.folders["local_input_folder"]) / directory_name
         self.delete_empty_folder(directory_moved)
 
 
