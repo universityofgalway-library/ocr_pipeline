@@ -25,7 +25,8 @@ from utils.log import LogActivities
 
 class ProjectUpdater:
 
-    def __init__(self, input_folder=None, projects_folder=None, work_locally=None, dry_run=False, ocr=None):
+    def __init__(self, input_folder=None, projects_folder=None, work_locally=None, dry_run=False, ocr=None,
+                 delete_processed=False):
         """
         Args:
             input_folder (str): Folder with the new page images. Defaults to input_folder from config.py.
@@ -35,6 +36,9 @@ class ProjectUpdater:
                 (see libnas_locations in config.py), off for local folders.
             dry_run (bool): Only report what would happen; change nothing and run no OCR.
             ocr: Object with a select_image(folder) method. Defaults to TextractOCR (created only when needed).
+            delete_processed (bool): Delete each image from the input folder once its page has been added
+                to its project and the project's XML has been rebuilt. Images that failed OCR, have no
+                matching project, are duplicates, or belong to a project whose update failed are kept.
         """
         core_config = CoreConfig()
         self.folders = core_config.requiredFolders()
@@ -45,6 +49,7 @@ class ProjectUpdater:
         self.libnas_locations = self.parameters["libnas_locations"]
         self.work_locally = self.is_libnas(self.projects_folder) if work_locally is None else work_locally
         self.dry_run = dry_run
+        self.delete_processed = delete_processed
         self._ocr = ocr
 
         # Local pipeline folders the OCR step reads from and writes to
@@ -273,7 +278,8 @@ class ProjectUpdater:
 
     def run_update(self) -> dict:
         """OCR the new pages, add them to their projects and rebuild those projects' XML."""
-        report = {"projects": {}, "failed": [], "unmatched": [], "duplicates": [], "errors": {}}
+        report = {"projects": {}, "failed": [], "unmatched": [], "duplicates": [], "errors": {}, "deleted": []}
+        self._check_folders_separate()
         plan = self.scan_input()
         report["unmatched"], report["duplicates"] = plan["unmatched"], plan["duplicates"]
 
@@ -286,6 +292,8 @@ class ProjectUpdater:
                     "replaced": [p for p in names if p in existing],
                     "xml": self.xml_path(plan["projects"][project]),
                 }
+                if self.delete_processed:
+                    report["deleted"] += [path for _, path in pages]
             self.print_report(report, "update")
             return report
 
@@ -312,7 +320,7 @@ class ProjectUpdater:
         self._ocr.select_image(self.local_input)
 
         for project, pages in plan["matched"].items():
-            ready = {}
+            ready, originals = {}, {}
             for page, src in pages:
                 sources = {
                     "json": os.path.join(self.json_sorter, project, page + self.json_ext),
@@ -321,12 +329,15 @@ class ProjectUpdater:
                 }
                 if all(os.path.exists(p) for p in sources.values()):
                     ready[page] = sources
+                    originals[page] = src
                 else:
                     report["failed"].append(src)
             if not ready:
                 continue
             try:
                 report["projects"][project] = self._apply(project, plan["projects"][project], ready)
+                if self.delete_processed:
+                    report["deleted"] += self._delete_originals(plan["projects"][project], originals)
             except Exception as e:
                 report["errors"][project] = str(e)
                 self.log_activity.error(f"Update of {project} failed: {e}")
@@ -343,9 +354,49 @@ class ProjectUpdater:
         self.print_report(report, "update")
         return report
 
+    def _check_folders_separate(self) -> None:
+        """
+        The input folder and the projects folder must not overlap. Otherwise the project's own
+        images would be treated as new pages (and, with delete_processed, deleted).
+        """
+        a = os.path.normcase(os.path.realpath(self.input_folder))
+        b = os.path.normcase(os.path.realpath(self.projects_folder))
+        if a == b or a.startswith(b + os.sep) or b.startswith(a + os.sep):
+            raise ValueError(
+                f"The input folder and the projects folder must be separate folders, neither inside the other: "
+                f"{self.input_folder} / {self.projects_folder}"
+            )
+
+    def _delete_originals(self, project_dir: str, originals: dict) -> list:
+        """
+        Delete input images whose pages are now in the project. Each image is only deleted if
+        its copy is in the project's jpg folder with the same size. Empty folders left behind in
+        the input folder are removed; the input folder itself is kept.
+        """
+        deleted = []
+        image_dir = os.path.join(project_dir, self.subfolders["jpg"])
+        for page, src in originals.items():
+            copy = os.path.join(image_dir, os.path.basename(src))
+            try:
+                same_file = os.path.exists(copy) and os.path.samefile(copy, src)
+                if os.path.isfile(copy) and not same_file and os.path.getsize(copy) == os.path.getsize(src):
+                    os.remove(src)
+                    deleted.append(src)
+                else:
+                    self.log_activity.error(f"Not deleted from input, no matching copy in the project: {src}")
+            except OSError as e:
+                self.log_activity.error(f"Could not delete {src} from input: {e}")
+        for root, _, _ in os.walk(self.input_folder, topdown=False):
+            if root != self.input_folder and not os.listdir(root):
+                try:
+                    os.rmdir(root)
+                except OSError:
+                    pass
+        return deleted
+
     def run_rebuild(self) -> dict:
         """Rebuild the XML of every project in the projects folder from its existing files. No OCR."""
-        report = {"projects": {}, "failed": [], "unmatched": [], "duplicates": [], "errors": {}}
+        report = {"projects": {}, "failed": [], "unmatched": [], "duplicates": [], "errors": {}, "deleted": []}
         for project, project_dir in self.project_dirs().items():
             if self.dry_run:
                 names = self.page_names(project_dir)
@@ -390,5 +441,8 @@ class ProjectUpdater:
             self._say(f"  OCR failed or low confidence, see failed_jobs ({len(report['failed'])}): {', '.join(report['failed'])}")
         if report["unmatched"]:
             self._say(f"  No matching project, left in input ({len(report['unmatched'])}): {', '.join(report['unmatched'])}")
+        if report.get("deleted"):
+            label = "Would be deleted from input if OCR succeeds" if self.dry_run else "Deleted from input"
+            self._say(f"  {label} ({len(report['deleted'])}): {', '.join(report['deleted'])}")
         if report["duplicates"]:
             self._say(f"  Same page found twice, skipped ({len(report['duplicates'])}): {', '.join(report['duplicates'])}")

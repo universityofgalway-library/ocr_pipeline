@@ -65,6 +65,7 @@ Use this when new images are added to a project, or when previously failed image
 ```bash
 python main.py --update --input "D:/new_pages" --output "D:/ocr_output/0026_p155_miller_outputs_2026-12-02" --dry-run
 python main.py --update --input "D:/new_pages" --output "D:/ocr_output/0026_p155_miller_outputs_2026-12-02"
+python main.py --update --input "D:/new_pages" --output "D:/ocr_output/0026_p155_miller_outputs_2026-12-02" --delete-processed
 ```
 
 - `--output` is the folder that holds the processed projects (one folder per project, each with `jpg/`, `json/`, `txt/` and the project's XML).
@@ -72,7 +73,9 @@ python main.py --update --input "D:/new_pages" --output "D:/ocr_output/0026_p155
 - Each new page is OCRed, its `jpg`, `json` and `txt` are added to the project, and the project's ALTO XML is rebuilt from scratch from all of its pages, in page order.
 - A page that already exists (e.g. a reprocessed failed image) is overwritten. If the new image has a different extension, the old image is removed.
 - The previous XML is kept as `<project>.xml.bak`. If the rebuild fails, the existing XML is left as it was.
-- Images whose name doesn't match a project folder are not processed; they stay in the input folder and are listed in the report. Images in the input folder are never moved or deleted.
+- Images whose name doesn't match a project folder are not processed; they stay in the input folder and are listed in the report.
+- By default, images in the input folder are never moved or deleted. Add `--delete-processed` to delete each image from the input folder once its page has been added to its project and the project's XML has been rebuilt; empty subfolders left behind are removed too. Images that failed OCR, have no matching project, are duplicates, or belong to a project whose update failed are kept, so after the run the input folder holds only what still needs attention. An image is only deleted if its copy is in the project's `jpg` folder with the same size. With `--dry-run`, the report lists what would be deleted. `--delete-processed` only works with `--update`.
+- The input folder and the projects folder must be separate (neither inside the other); update mode stops with an error otherwise.
 - Pages that fail OCR or have low confidence go to `core_folders/failed_jobs`, as in a normal run.
 - At the end, a report lists the pages added and replaced in each project, the XMLs rebuilt, any gaps in page numbers, and any skipped files. It is also written to `logs/processing.log`.
 - `--dry-run` shows what would happen without running OCR or changing anything in the input or project folders.

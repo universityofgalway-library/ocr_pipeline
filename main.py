@@ -16,7 +16,7 @@ Classes:
 Usage:
     python main.py                                 # paths from utils/config.py
     python main.py --input IN --output OUT         # paths from the command line
-    python main.py --update [--input IN] [--output PROJECTS] [--dry-run]
+    python main.py --update [--input IN] [--output PROJECTS] [--dry-run] [--delete-processed]
     python main.py --rebuild [--output PROJECTS] [--dry-run]
     python main.py --help                          # all options
 """
@@ -43,10 +43,15 @@ def parse_args(argv=None):
                       help="add new or reprocessed pages to existing projects in the output folder and rebuild their ALTO XML")
     mode.add_argument("--rebuild", action="store_true",
                       help="rebuild the ALTO XML of every project in the output folder from its existing files (no OCR)")
+    parser.add_argument("--delete-processed", action="store_true",
+                        help="with --update: delete each image from the --input folder once its page has been added to "
+                             "its project and the project's XML rebuilt. Failed, unmatched and duplicate images are kept")
     parser.add_argument("--dry-run", action="store_true",
                         help="with --update or --rebuild: only report what would happen")
     args = parser.parse_args(argv)
 
+    if args.delete_processed and not args.update:
+        parser.error("--delete-processed can only be used with --update")
     if args.dry_run and not (args.update or args.rebuild):
         parser.error("--dry-run can only be used with --update or --rebuild")
     if args.rebuild and args.input:
@@ -72,8 +77,11 @@ def run_update_mode(args):
     CoreConfig().verifyFolders()
 
     # Projects on LibNAS are updated via a local copy automatically (libnas_locations in config.py)
-    updater = ProjectUpdater(dry_run=args.dry_run)
-    report = updater.run_update() if args.update else updater.run_rebuild()
+    updater = ProjectUpdater(dry_run=args.dry_run, delete_processed=args.delete_processed)
+    try:
+        report = updater.run_update() if args.update else updater.run_rebuild()
+    except (ValueError, RuntimeError) as e:
+        sys.exit(f"Error: {e}")
     if report["errors"]:
         sys.exit(1)
 

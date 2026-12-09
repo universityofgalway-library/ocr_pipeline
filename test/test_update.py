@@ -385,3 +385,117 @@ def test_projects_on_libnas_are_updated_via_local_copy(env, monkeypatch):
     assert copies == [str(env["out"] / PROJECT)]          # only the project being updated was copied
     assert report["projects"][PROJECT]["added"] == [f"{PROJECT}-0003"]
     assert page_ids(env["out"] / PROJECT / f"{PROJECT}.xml")[2] == f"{PROJECT}-0003"
+
+
+# ---------------------------------------------------------------- --delete-processed
+
+def test_delete_processed_removes_only_successful_images(env):
+    from utils.update import ProjectUpdater
+    ok = env["new"] / "batch" / f"{PROJECT}-0003.jpg"
+    failed = env["new"] / "batch" / f"{PROJECT}-0005.jpg"
+    unmatched = env["new"] / "p999_unknown-0001.jpg"
+    duplicate = env["new"] / "zz" / f"{PROJECT}-0003.jpg"
+    for p in (ok, failed, unmatched, duplicate):
+        make_image(str(p))
+
+    report = ProjectUpdater(ocr=FakeOCR(env["folders"], fail={f"{PROJECT}-0005"}),
+                            delete_processed=True).run_update()
+
+    assert report["deleted"] == [str(ok)]
+    assert not ok.exists()
+    assert failed.exists() and unmatched.exists() and duplicate.exists()
+    assert (env["out"] / PROJECT / "jpg" / f"{PROJECT}-0003.jpg").exists()
+    assert env["new"].exists()                       # the input folder itself is kept
+
+
+def test_delete_processed_removes_empty_input_subfolders(env):
+    from utils.update import ProjectUpdater
+    make_image(str(env["new"] / "batch" / f"{PROJECT}-0003.jpg"))
+
+    ProjectUpdater(ocr=FakeOCR(env["folders"]), delete_processed=True).run_update()
+
+    assert not (env["new"] / "batch").exists()
+    assert env["new"].exists()
+
+
+def test_without_flag_nothing_is_deleted(env):
+    from utils.update import ProjectUpdater
+    make_image(str(env["new"] / f"{PROJECT}-0003.jpg"))
+
+    report = ProjectUpdater(ocr=FakeOCR(env["folders"])).run_update()
+
+    assert report["deleted"] == []
+    assert (env["new"] / f"{PROJECT}-0003.jpg").exists()
+
+
+def test_delete_processed_keeps_images_when_project_update_fails(env):
+    from utils.update import ProjectUpdater
+    os.remove(env["out"] / PROJECT / "jpg" / f"{PROJECT}-0004.jpg")   # makes the XML rebuild fail
+    new = env["new"] / f"{PROJECT}-0003.jpg"
+    make_image(str(new))
+
+    report = ProjectUpdater(ocr=FakeOCR(env["folders"]), delete_processed=True).run_update()
+
+    assert PROJECT in report["errors"]
+    assert report["deleted"] == []
+    assert new.exists()
+
+
+def test_delete_processed_with_local_copy(env):
+    from utils.update import ProjectUpdater
+    new = env["new"] / f"{PROJECT}-0003.jpg"
+    make_image(str(new))
+
+    report = ProjectUpdater(ocr=FakeOCR(env["folders"]), work_locally=True, delete_processed=True).run_update()
+
+    assert report["deleted"] == [str(new)] and not new.exists()
+    assert (env["out"] / PROJECT / "jpg" / f"{PROJECT}-0003.jpg").exists()
+
+
+def test_delete_processed_dry_run_deletes_nothing(env, capsys):
+    from utils.update import ProjectUpdater
+    new = env["new"] / f"{PROJECT}-0003.jpg"
+    make_image(str(new))
+
+    report = ProjectUpdater(ocr=NoOCR(), dry_run=True, delete_processed=True).run_update()
+
+    assert report["deleted"] == [str(new)] and new.exists()
+    assert "Would be deleted from input" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("inside", ["projects_in_input", "input_in_projects", "same"])
+def test_update_refuses_overlapping_folders(env, inside):
+    from utils.update import ProjectUpdater
+    out = str(env["out"])
+    folders = {
+        "projects_in_input": (str(env["tmp"]), out),
+        "input_in_projects": (os.path.join(out, PROJECT, "jpg"), out),
+        "same": (out, out),
+    }[inside]
+    before = snapshot(env["out"])
+
+    with pytest.raises(ValueError, match="separate folders"):
+        ProjectUpdater(input_folder=folders[0], projects_folder=folders[1], ocr=NoOCR(),
+                       delete_processed=True).run_update()
+    assert snapshot(env["out"]) == before
+
+
+def test_command_line_delete_processed_needs_update(tmp_path):
+    assert "can only be used with --update" in run_main(["--delete-processed"], cwd=tmp_path).stderr
+    assert "can only be used with --update" in run_main(["--rebuild", "--delete-processed"], cwd=tmp_path).stderr
+
+
+def test_command_line_update_with_delete_processed(tmp_path):
+    """--update --delete-processed through main.py; no new images match, so no OCR is needed."""
+    out, new = tmp_path / "projects", tmp_path / "new"
+    add_project_page(str(out / PROJECT), "0001")
+    make_image(str(new / "p999_unknown-0001.jpg"))
+
+    result = run_main(["--update", "--delete-processed", "--input", str(new), "--output", str(out)], cwd=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert (new / "p999_unknown-0001.jpg").exists()
+    assert "No matching project, left in input" in result.stdout
+
+    result = run_main(["--update", "--input", str(out / PROJECT), "--output", str(out)], cwd=tmp_path)
+    assert result.returncode != 0 and "separate folders" in result.stderr
