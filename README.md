@@ -81,6 +81,7 @@ python main.py --update --input "D:/new_pages" --output "D:/ocr_output/0026_p155
 - `--dry-run` shows what would happen without running OCR or changing anything in the input or project folders.
 - **Projects on LibNAS are updated via a local copy, automatically.** If the projects folder path starts with `Z:` or contains `10.80.210.50` (e.g. `\\10.80.210.50\...`), each project being updated is copied to this machine (into `core_folders/update_work`), updated there, and the changed files and new XML are copied back; the local copy is then deleted. Any other path is treated as a local folder and updated directly. The list of LibNAS locations is `libnas_locations` in `config.py`. With `--rebuild`, this means every project in the folder is copied down and back, one at a time.
 - Update mode never runs the output reorganising or cleanup steps of a normal run, so other projects in the folder are not touched.
+- At the end of every run (normal, `--update` or `--rebuild`, including dry runs and runs that stop with an error), all empty local working folders are removed: `core_folders` and its subfolders, `input`, and `failed_jobs`. Folders that still hold files, such as images that failed OCR, are kept.
 
 ## Rebuilding XML for existing projects (`--rebuild`)
 

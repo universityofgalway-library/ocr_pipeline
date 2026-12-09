@@ -63,6 +63,27 @@ def parse_args(argv=None):
     return args
 
 
+def remove_empty_local_folders():
+    """
+    Remove every empty local working folder at the end of a run: empty subfolders of
+    core_folders and the local input folder, then those folders themselves, and the
+    failed_jobs and logs folders, if they are empty. Folders that still hold files,
+    such as images that failed OCR, are kept.
+    """
+    from utils.check import CheckEmptyFolder
+
+    folders = CoreConfig.requiredFolders()
+    check = CheckEmptyFolder()
+    if os.path.isdir(folders["core_folders"]):
+        check.is_core_folder_empty()
+    if os.path.isdir(folders["local_input_folder"]):
+        check.is_input_folder_empty()
+    for key in ("json_log_path", "logs_folder"):
+        path = folders[key]
+        if os.path.isdir(path) and not os.listdir(path):
+            os.rmdir(path)
+
+
 def run_update_mode(args):
     from utils.update import ProjectUpdater
 
@@ -82,6 +103,9 @@ def run_update_mode(args):
         report = updater.run_update() if args.update else updater.run_rebuild()
     except (ValueError, RuntimeError) as e:
         sys.exit(f"Error: {e}")
+    finally:
+        # Same end-of-run tidy-up as a normal run, also after an error
+        remove_empty_local_folders()
     if report["errors"]:
         sys.exit(1)
 
@@ -151,8 +175,7 @@ def run_pipeline():
     libnas.send_to_libnas()
     
     # Clean up core folders & input folder and output folder along with their respective empty sub directories
-    check.is_core_folder_empty()
-    check.is_input_folder_empty()
+    remove_empty_local_folders()
     check.is_output_folder_structured()
 
 

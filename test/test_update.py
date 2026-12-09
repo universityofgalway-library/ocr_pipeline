@@ -546,3 +546,58 @@ def test_delete_processed_leaves_unrelated_empty_folders(env):
 
     assert not (env["new"] / "batch").exists()
     assert (env["new"] / "already_empty").exists()
+
+
+# ---------------------------------------------------------------- local folders after a run
+
+def leftover_dirs(folder):
+    """Every folder under folder (not folder itself), as relative paths."""
+    return sorted(os.path.relpath(os.path.join(r, d), folder) for r, ds, _ in os.walk(folder) for d in ds)
+
+
+@pytest.mark.parametrize("mode", [["--update"], ["--update", "--dry-run"], ["--rebuild"], ["--rebuild", "--dry-run"]])
+def test_no_empty_local_folders_left_after_update_or_rebuild(tmp_path, mode):
+    out, new, run = tmp_path / "projects", tmp_path / "new", tmp_path / "run"
+    add_project_page(str(out / PROJECT), "0001")
+    make_image(str(new / "p999_unknown-0001.jpg"))
+    run.mkdir()
+    args = mode + (["--input", str(new)] if "--update" in mode else []) + ["--output", str(out)]
+
+    result = run_main(args, cwd=run)
+
+    assert result.returncode == 0, result.stderr
+    assert leftover_dirs(run) == ["logs"]           # logs holds the log files; everything else was empty
+    assert os.listdir(run / "logs")
+
+
+def test_no_empty_local_folders_left_after_an_error(tmp_path):
+    out, run = tmp_path / "projects", tmp_path / "run"
+    add_project_page(str(out / PROJECT), "0001")
+    run.mkdir()
+
+    result = run_main(["--update", "--input", str(out / PROJECT), "--output", str(out)], cwd=run)
+
+    assert result.returncode != 0
+    assert leftover_dirs(run) == ["logs"]
+
+
+def test_cleanup_keeps_folders_that_hold_files(env):
+    import main
+    # Use the real layout from config.py: working folders inside core_folders
+    core = env["folders"]["core_folders"]
+    for key, rel in (("json_sorter", "json_sorter"), ("text_sorter", "text_sorter"), ("images_sorter", "images_sorter"),
+                     ("failed_ocr_folder", "failed_jobs/jpg"), ("failed_folder", "failed_jobs/alto")):
+        shutil.rmtree(env["folders"][key])
+        env["folders"][key] = os.path.join(core, rel)
+        os.makedirs(env["folders"][key], exist_ok=True)
+    failed = os.path.join(env["folders"]["failed_ocr_folder"], f"{PROJECT}-0005.jpg")
+    make_image(failed)
+    os.makedirs(os.path.join(env["folders"]["local_input_folder"], "empty", "nested"))
+
+    main.remove_empty_local_folders()
+
+    assert os.path.exists(failed)                                  # failed image kept
+    assert not os.path.exists(env["folders"]["local_input_folder"])
+    assert not os.path.exists(env["folders"]["json_sorter"])
+    assert not os.path.exists(env["folders"]["failed_folder"])       # empty sibling of the kept folder
+    assert not os.path.exists(env["folders"]["json_log_path"])
