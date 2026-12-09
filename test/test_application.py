@@ -10,7 +10,7 @@ from PIL import Image
 from utils.config import CoreConfig
 from utils.check import CheckEmptyFolder
 from utils.json_logger import JsonLogger
-from utils.log import LogActivities
+from utils.log import LogActivities, log_file_name
 from utils.client import TextractOCR
 from utils.alto import AltoGenerator
 from utils.libnas import LibNas
@@ -19,11 +19,11 @@ from utils.libnas import LibNas
 @pytest.fixture
 def temp_config(tmp_path, monkeypatch):
     folders = {
-        "input_folder": str(tmp_path / "input"),
+        "local_input_folder": str(tmp_path / "input"),
         "processed_folder": str(tmp_path / "processed"),
         "core_folders": str(tmp_path / "core_folders"),
         "logs_folder": str(tmp_path / "logs"),
-        "json_log_path": str(tmp_path / "json_log"),
+        "failed_jobs_folder": str(tmp_path / "failed_jobs"),
         "text_folder": str(tmp_path / "text"),
         "json_folder": str(tmp_path / "json"),
         "images_folder": str(tmp_path / "images"),
@@ -33,8 +33,8 @@ def temp_config(tmp_path, monkeypatch):
         "images_sorter": str(tmp_path / "images_sorter"),
         "failed_ocr_folder": str(tmp_path / "failed_ocr"),
         "low_confidence_folder": str(tmp_path / "low_confidence"),
-        "libnas_input": str(tmp_path / "libnas_input"),
-        "libnas_output": str(tmp_path / "libnas_output"),
+        "input_folder": str(tmp_path / "input_folder"),
+        "output_folder": str(tmp_path / "output_folder"),
     }
     values = {
         "retry_delay": 1,
@@ -91,7 +91,7 @@ def test_check_empty_folder(temp_config):
 def test_json_logger(temp_config):
     folders, _ = temp_config
     logger = JsonLogger()
-    log_file = os.path.join(folders["json_log_path"], "failed_jobs_log.json")
+    log_file = os.path.join(folders["logs_folder"], log_file_name("failed_jobs_log.json"))
     if os.path.exists(log_file):
         os.remove(log_file)
     # Log an error.
@@ -111,14 +111,14 @@ def test_log_activities(temp_config):
     log_activities = LogActivities(logs_folder)
     # Write a confidence log.
     log_activities.confidence("test_file.jpg", 95.0)
-    confidence_log = os.path.join(logs_folder, "avg_confidence_score.log")
+    confidence_log = os.path.join(logs_folder, log_file_name("avg_confidence_score.log"))
     assert os.path.exists(confidence_log)
     with open(confidence_log, "r") as f:
         content = f.read()
     assert "test_file.jpg" in content
     # Write an error log.
     log_activities.error("Test error message")
-    error_log = os.path.join(logs_folder, "errors.log")
+    error_log = os.path.join(logs_folder, log_file_name("errors.log"))
     assert os.path.exists(error_log)
     with open(error_log, "r") as f:
         content = f.read()
@@ -127,7 +127,7 @@ def test_log_activities(temp_config):
 def test_textract_ocr_select_image(temp_config, monkeypatch):
     folders, values = temp_config
     # Create a dummy image file in the input folder.
-    input_folder = folders["input_folder"]
+    input_folder = folders["local_input_folder"]
     subfolder = os.path.join(input_folder, "subdir")
     os.makedirs(subfolder, exist_ok=True)
     dummy_image_path = os.path.join(subfolder, "test.jpg")
@@ -171,15 +171,15 @@ def test_textract_ocr_select_image(temp_config, monkeypatch):
 
 def test_libnas_copy_and_send(temp_config):
     folders, _ = temp_config
-    # Create a dummy file in the libnas_input folder.
-    libnas_input = folders["libnas_input"]
-    dummy_file = os.path.join(libnas_input, "dummy.jpg")
+    # Create a dummy file in the input_folder folder.
+    input_folder = folders["input_folder"]
+    dummy_file = os.path.join(input_folder, "dummy.jpg")
     with open(dummy_file, "w") as f:
         f.write("dummy content")
     libnas_instance = LibNas()
     libnas_instance.copy_from_libnas()
     # Verify that the dummy file was copied to the input folder.
-    input_folder = folders["input_folder"]
+    input_folder = folders["local_input_folder"]
     found = False
     for root, _, files in os.walk(input_folder):
         if "dummy.jpg" in files:
@@ -195,8 +195,8 @@ def test_libnas_copy_and_send(temp_config):
     with open(dummy_processed_file, "w") as f:
         f.write("processed")
     libnas_instance.send_to_libnas()
-    libnas_output = folders["libnas_output"]
-    expected_dir = os.path.join(libnas_output, "test_dir")
+    output_folder = folders["output_folder"]
+    expected_dir = os.path.join(output_folder, "test_dir")
     assert os.path.exists(expected_dir)
 
 def test_alto_generator(temp_config):

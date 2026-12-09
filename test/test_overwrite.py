@@ -8,22 +8,22 @@ from utils.config import CoreConfig
 
 def make_config(monkeypatch, tmp_path, overwrite=True, clean=True, output=None):
     folders = {
-        "input_folder": str(tmp_path / "input"),
+        "local_input_folder": str(tmp_path / "input"),
         "processed_folder": str(tmp_path / "core/success_alto"),
         "core_folders": str(tmp_path / "core"),
         "logs_folder": str(tmp_path / "logs"),
-        "json_log_path": str(tmp_path / "failed_jobs"),
+        "failed_jobs_folder": str(tmp_path / "failed_jobs"),
         "text_folder": str(tmp_path / "core/txt"),
         "json_folder": str(tmp_path / "core/json"),
         "images_folder": str(tmp_path / "core/images"),
         "json_sorter": str(tmp_path / "core/json_sorter"),
         "text_sorter": str(tmp_path / "core/text_sorter"),
-        "failed_folder": str(tmp_path / "core/failed_jobs/alto"),
+        "failed_folder": str(tmp_path / "failed_jobs/alto"),
         "images_sorter": str(tmp_path / "core/images_sorter"),
-        "failed_ocr_folder": str(tmp_path / "core/failed_jobs/jpg"),
-        "low_confidence_folder": str(tmp_path / "core/failed_jobs/jpg"),
-        "libnas_input": str(tmp_path / "libnas_input"),
-        "libnas_output": output or str(tmp_path / "out"),
+        "failed_ocr_folder": str(tmp_path / "failed_jobs/jpg"),
+        "low_confidence_folder": str(tmp_path / "failed_jobs/jpg"),
+        "input_folder": str(tmp_path / "input_folder"),
+        "output_folder": output or str(tmp_path / "out"),
     }
     values = dict(CoreConfig.requiredValues())
     values["overwrite_files"] = overwrite

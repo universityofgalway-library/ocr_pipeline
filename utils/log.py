@@ -1,4 +1,17 @@
+import os
 from datetime import datetime
+
+from utils.config import RUN_TIMESTAMP
+
+
+def log_file_name(name: str) -> str:
+    """
+    Add the run's date and time to a log file name, just before the extension:
+    processing.log -> processing_2026-12-09_17-22-05.log
+    """
+    base, ext = os.path.splitext(name)
+    return f"{base}_{RUN_TIMESTAMP}{ext}"
+
 
 class LogActivities:
     """
@@ -21,7 +34,7 @@ class LogActivities:
         Returns:
             None
         """
-        log_file_path = f"{self.logs_folder}/avg_confidence_score.log"
+        log_file_path = os.path.join(self.logs_folder, log_file_name("avg_confidence_score.log"))
         try:
             with open(log_file_path, "a", encoding="UTF-8") as f:
                 f.write(f"{datetime.now()} - {input_file}: {average_confidence}\n")
@@ -38,7 +51,7 @@ class LogActivities:
         Returns:
             None
         """
-        log_file_path = f"{self.logs_folder}/sorting.log"
+        log_file_path = os.path.join(self.logs_folder, log_file_name("sorting.log"))
         try:
             with open(log_file_path, "a", encoding="UTF-8") as f:
                 f.write(f"{datetime.now()} - {message} \n")
@@ -55,7 +68,7 @@ class LogActivities:
         Returns:
             None
         """
-        log_file_path = f"{self.logs_folder}/errors.log"
+        log_file_path = os.path.join(self.logs_folder, log_file_name("errors.log"))
         self.messageLogging(log_file_path, message)
 
     def overwrite(self, message: str) -> None:
@@ -67,7 +80,7 @@ class LogActivities:
         Returns:
             None
         """
-        log_file_path = f"{self.logs_folder}/overwrite.log"
+        log_file_path = os.path.join(self.logs_folder, log_file_name("overwrite.log"))
         self.messageLogging(log_file_path, message)
         
     def processing(self, message: str) -> None:
@@ -79,7 +92,7 @@ class LogActivities:
         Returns:
             None
         """
-        log_file_path = f"{self.logs_folder}/processing.log"
+        log_file_path = os.path.join(self.logs_folder, log_file_name("processing.log"))
         self.messageLogging(log_file_path, message)
     
     @staticmethod

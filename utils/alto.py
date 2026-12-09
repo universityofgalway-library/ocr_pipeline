@@ -11,10 +11,14 @@ from xml.etree.ElementTree import Element, SubElement, tostring
 
 class AltoGenerator():
 
-    def __init__(self):
+    def __init__(self, run: bool = True):
 
         """
         Initialise the AltoGenerator class with required folder paths and parameters from the config file.
+
+        Args:
+            run (bool): Process the core JSON folder straight away (the normal pipeline).
+                Set to False to only use build_project_alto(), as update mode does.
         """
 
         # Initialisation of required folders and parameters
@@ -44,7 +48,8 @@ class AltoGenerator():
         self.log_activity = LogActivities(self.logs_folder)
 
 
-        self.process_files(self.json_folder, self.failed_folder, self.images_folder, self.text_folder, self.image_extensions, self.processed_folder)
+        if run:
+            self.process_files(self.json_folder, self.failed_folder, self.images_folder, self.text_folder, self.image_extensions, self.processed_folder)
 
     def process_files(self, json_folder, failed_folder, images_folder, text_folder, image_extensions, processed_folder):
    
@@ -215,7 +220,56 @@ class AltoGenerator():
 
 
     def generate_alto_xml(self, json_files, output_file, top_json_folder, subfolder):
+        """
+        Build the ALTO XML for one project from the pipeline's core JSON and images folders.
+        """
+        json_dir = os.path.join(self.json_folder, top_json_folder, subfolder)
+        image_dir = os.path.join(self.images_folder, top_json_folder, subfolder)
+        pages = [
+            (json_file, os.path.join(json_dir, json_file + self.output_extension_json), self.find_image(image_dir, json_file))
+            for json_file in json_files
+        ]
+        self.write_alto(pages, output_file)
 
+    def build_project_alto(self, project_dir: str, output_file: str) -> list:
+        """
+        Build the ALTO XML for a finished project folder, from scratch, using every page in its
+        json/ folder and the matching images in its jpg/ folder (folder names from config.py).
+
+        Args:
+            project_dir (str): The project folder, e.g. <output>/p155_0020_0001_0002_d001.
+            output_file (str): Where to write the XML.
+        Returns:
+            list: The page names written, in page order.
+        """
+        json_dir = os.path.join(project_dir, self.rename_failed_json)
+        image_dir = os.path.join(project_dir, self.rename_failed_image)
+        names = sorted(
+            (os.path.splitext(f)[0] for f in os.listdir(json_dir) if f.endswith(self.output_extension_json)),
+            key=self.page_sort_key,
+        )
+        if not names:
+            raise FileNotFoundError(f"No JSON files found in {json_dir}")
+        pages = [(name, os.path.join(json_dir, name + self.output_extension_json), self.find_image(image_dir, name)) for name in names]
+        self.write_alto(pages, output_file)
+        return names
+
+    def find_image(self, image_dir: str, page_name: str) -> str:
+        """Return the image file for a page, trying each configured image extension."""
+        for ext in self.image_extensions:
+            full_path = os.path.join(image_dir, page_name + ext)
+            if os.path.exists(full_path):
+                return full_path
+        raise FileNotFoundError(f"Image file corresponding to {page_name} not found in {image_dir}.")
+
+    def write_alto(self, pages, output_file):
+        """
+        Write an ALTO XML file.
+
+        Args:
+            pages: (page name, JSON path, image path) for each page, in the order they should appear.
+            output_file (str): Where to write the XML.
+        """
         root = Element("alto", attrib={
             'xmlns': "http://www.loc.gov/standards/alto/ns-v3#",
             'xmlns:xlink': "http://www.w3.org/1999/xlink",
@@ -236,7 +290,8 @@ class AltoGenerator():
 
         layout = SubElement(root, "Layout")
 
-        self.process_json_files(json_files, top_json_folder, layout, subfolder)
+        for page_name, json_file_path, image_file_path in pages:
+            self.add_page(layout, page_name, json_file_path, image_file_path)
 
         xml_string = tostring(root, encoding='utf-8')
         parsed_xml = parseString(xml_string)
@@ -250,46 +305,30 @@ class AltoGenerator():
         with Image.open(image_path) as img:
             return img.size
 
-    def process_json_files(self, json_files, top_json_folder, layout, subfolder):
+    def add_page(self, layout, page_name, json_file_path, image_file_path):
+        """Add one <Page> to the layout, from its Textract JSON and its image."""
+        image_width, image_height = self.get_image_size(image_file_path)
 
-        for json_file in json_files:
-            json_file_path = os.path.join(self.json_folder, top_json_folder,subfolder,json_file + self.output_extension_json)
-            json_file_name = os.path.splitext(json_file)[0]
+        # Load JSON data
+        with open(json_file_path, 'r',encoding='utf-8') as f:
+            data = json.load(f)
 
-            image_files = []
-            for ext in self.image_extensions:
-                full_path = os.path.join(self.images_folder,top_json_folder,subfolder, json_file_name + ext)
-                if os.path.exists(full_path):
-                    image_files.append(full_path)
-        
-            # image_path_extension = image_file
-            image_file_path = image_files[0] if image_files else None
-        
-            if image_file_path is None or not os.path.exists(image_file_path):
-                raise FileNotFoundError(f"Image file corresponding to {json_file} not found.")
-            else:
-                image_width, image_height = self.get_image_size(image_file_path)
+        page = SubElement(layout, "Page", attrib={
+            'WIDTH': str(image_width), 'HEIGHT': str(image_height),
+            'PHYSICAL_IMG_NR': "0", 'ID': page_name
+        })
+        print_space = SubElement(page, "PrintSpace", attrib={
+            'HPOS': "0", 'VPOS': "0",
+            'WIDTH': str(image_width), 'HEIGHT': str(image_height)
+        })
 
-                # Load JSON data
-                with open(json_file_path, 'r',encoding='utf-8') as f:
-                    data = json.load(f)
+        line_count = 0
+        string_count = -1
+        cblock_count = 0
 
-                page = SubElement(layout, "Page", attrib={
-                    'WIDTH': str(image_width), 'HEIGHT': str(image_height),
-                    'PHYSICAL_IMG_NR': "0", 'ID': json_file_name
-                })
-                print_space = SubElement(page, "PrintSpace", attrib={
-                    'HPOS': "0", 'VPOS': "0",
-                    'WIDTH': str(image_width), 'HEIGHT': str(image_height)
-                })
-
-                line_count = 0
-                string_count = -1
-                cblock_count = 0
-
-                # Calculate the VPOS, HPOS, Width and Height.
-                # Element IDs are built on the page ID, so they are unique across the whole file.
-                self.calculate_positions(data, image_width, image_height, print_space, line_count, string_count, cblock_count, json_file_name)
+        # Calculate the VPOS, HPOS, Width and Height.
+        # Element IDs are built on the page ID, so they are unique across the whole file.
+        self.calculate_positions(data, image_width, image_height, print_space, line_count, string_count, cblock_count, page_name)
 
     @staticmethod
     def page_sort_key(page_name: str):

@@ -29,8 +29,8 @@ class CheckEmptyFolder:
         self.json_folder = self.folders["json_folder"]
         self.logs_folder = self.folders["logs_folder"]
         self.core_folders = self.folders["core_folders"]
-        self.input_folder = self.folders["input_folder"]
-        self.output_folder = self.folders["libnas_output"]
+        self.local_input_folder = self.folders["local_input_folder"]
+        self.output_folder = self.folders["output_folder"]
         self.images_folder = self.folders["images_folder"]
         
         
@@ -113,7 +113,7 @@ class CheckEmptyFolder:
         Returns:
             void
         """
-        for root, dirs, _ in os.walk(self.input_folder, topdown=False):
+        for root, dirs, _ in os.walk(self.local_input_folder, topdown=False):
             for sub_dir in dirs:
                 sub_dir_path = os.path.join(root, sub_dir)
                 if self._is_folder_empty_(sub_dir_path):
@@ -122,17 +122,17 @@ class CheckEmptyFolder:
                     os.rmdir(sub_dir_path)
                     
         # Check if the parent folder "core_folders" is empty or contains on a .keep file
-        main_files  = os.listdir(self.input_folder)
+        main_files  = os.listdir(self.local_input_folder)
         
         if main_files == [".keep"]:
             try:
-                shutil.rmtree(self.input_folder)
+                shutil.rmtree(self.local_input_folder)
             except OSError as e:
-                print(f"Error deleting {self.input_folder}: {e}")
-                self.log_activity.processing(f"Error deleting {self.input_folder}: {e}")
+                print(f"Error deleting {self.local_input_folder}: {e}")
+                self.log_activity.processing(f"Error deleting {self.local_input_folder}: {e}")
         else:
             try:
-                os.rmdir(self.input_folder)         
+                os.rmdir(self.local_input_folder)         
             except OSError as e:
                 print("Core folder contains non empty folder")
                 self.log_activity.processing("Core folder contains non empty folder")

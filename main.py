@@ -14,32 +14,175 @@ Classes:
     SortOCR: Organises the output files into appropriate directories.
 
 Usage:
-    Run this script to perform OCR processing on images and sort the results into folders.
+    python main.py                                 # paths from utils/config.py
+    python main.py --input IN --output OUT         # paths from the command line
+    python main.py --update [--input IN] [--output PROJECTS] [--dry-run] [--delete-processed]
+    python main.py --rebuild [--output PROJECTS] [--dry-run]
+    python main.py --help                          # all options
 """
+import os
+import sys
 import time
+import argparse
 from datetime import datetime
-from utils.sort import SortOCR
 from utils.config import CoreConfig
-from utils.client import TextractOCR
-from utils.log import LogActivities
-from utils.alto import AltoGenerator
-from utils.libnas import LibNas
-from utils.check import CheckEmptyFolder
 
-# Instantiate and verify all required folders
-core_config = CoreConfig()
-core_config.verifyFolders()
 
-parameters = core_config.requiredValues()
-folders = core_config.requiredFolders()
-logs_folder = folders["logs_folder"]
-input_folder =folders["input_folder"]
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description="OCR images with AWS Textract and produce TXT, JSON and ALTO XML files.",
+        epilog="Paths not given on the command line are taken from utils/config.py (input_folder / output_folder).",
+    )
+    parser.add_argument("--input", metavar="FOLDER",
+                        help="folder with the images to process (default: input_folder in config.py)")
+    parser.add_argument("--output", metavar="FOLDER",
+                        help="folder for the results; with --update or --rebuild, the folder with the processed "
+                             "projects (default: output_folder in config.py)")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--update", action="store_true",
+                      help="add new or reprocessed pages to existing projects in the output folder and rebuild their ALTO XML")
+    mode.add_argument("--rebuild", action="store_true",
+                      help="rebuild the ALTO XML of every project in the output folder from its existing files (no OCR)")
+    parser.add_argument("--delete-processed", action="store_true",
+                        help="with --update: delete each image from the --input folder once its page has been added to "
+                             "its project and the project's XML rebuilt. Failed, unmatched and duplicate images are kept")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="with --update or --rebuild: only report what would happen")
+    args = parser.parse_args(argv)
 
-retry_count = 0
-max_retries = parameters['max_retries']  # Maximum number of retries
-retry_delay = parameters['retry_delay']  # Delay in seconds before retrying
+    if args.delete_processed and not args.update:
+        parser.error("--delete-processed can only be used with --update")
+    if args.dry_run and not (args.update or args.rebuild):
+        parser.error("--dry-run can only be used with --update or --rebuild")
+    if args.rebuild and args.input:
+        parser.error("--rebuild doesn't use --input; it only reads the projects in --output")
+    for name in ("input", "output"):
+        folder = getattr(args, name)
+        if folder and not os.path.isdir(folder):
+            parser.error(f"--{name} folder does not exist: {folder}")
+    return args
 
-if __name__ == '__main__':
+
+def remove_empty_local_folders():
+    """
+    Remove every empty local working folder at the end of a run: empty subfolders of
+    core_folders, the local input folder and today's failed_jobs folder, then those
+    folders themselves, and the logs folder if it is empty. Folders that still hold
+    files, such as images that failed OCR, are kept.
+    """
+    from utils.check import CheckEmptyFolder
+
+    folders = CoreConfig.requiredFolders()
+    check = CheckEmptyFolder()
+    if os.path.isdir(folders["core_folders"]):
+        check.is_core_folder_empty()
+    if os.path.isdir(folders["local_input_folder"]):
+        check.is_input_folder_empty()
+    for key in ("failed_jobs_folder", "logs_folder"):
+        path = folders[key]
+        if not os.path.isdir(path):
+            continue
+        for root, _, _ in os.walk(path, topdown=False):   # deepest folders first, then path itself
+            if not os.listdir(root):
+                os.rmdir(root)
+
+
+def generate_alto_with_retries(check, log_activity, max_retries, retry_delay, generate=None, sleep=time.sleep):
+    """
+    Generate ALTO XML for everything in the core JSON / images folders, retrying after errors.
+
+    Returns True if there was something to process, False if the folders were empty from the start.
+    Only the second case is logged as an error.
+
+    Note: check.is_json_folder_empty() and check.is_images_folder_empty() return True when the
+    folders still HOLD batches to process, despite their names.
+    """
+    if generate is None:
+        from utils.alto import AltoGenerator
+        generate = AltoGenerator
+
+    def has_work():
+        return check.is_json_folder_empty() and check.is_images_folder_empty()
+
+    had_work = has_work()
+    if not had_work:
+        log_activity.error(
+            f"Nothing to generate ALTO XML from: the JSON / images folders are empty ... {datetime.now()}. "
+            "Check that the input folder has images, and see the failed_jobs folder for images that failed OCR."
+        )
+        return False
+
+    retry_count = 0
+    while retry_count < max_retries:
+        try:
+            while has_work():
+                current_datetime = datetime.now()
+                print(f'Grab a cup of coffee, I am still running ... {current_datetime} ')
+                log_activity.processing(f'Grab a cup of coffee, I am still running ... {current_datetime} ')
+
+                # Begin ALTO XML generation
+                generate()
+
+                sleep(3)
+            log_activity.processing(f"ALTO XML generation finished ... {datetime.now()}")
+            break  # Done
+        except (ValueError, FileNotFoundError) as e:
+            log_activity.error(f"Error encountered: {e}")
+            retry_count += 1
+            if retry_count < max_retries:
+                log_activity.error(f"Retrying in {retry_delay} seconds...")
+                sleep(retry_delay)
+    else:
+        log_activity.error(f"Failed to run after {max_retries} retries. Exiting.")
+    return True
+
+
+def run_update_mode(args):
+    from utils.update import ProjectUpdater
+
+    folders = CoreConfig.requiredFolders()
+    projects_folder = folders["output_folder"]
+    if not os.path.isdir(projects_folder):
+        sys.exit(f"Projects folder does not exist: {projects_folder}")
+    if args.update and not os.path.isdir(folders["input_folder"]):
+        sys.exit(f"Input folder does not exist: {folders['input_folder']}")
+
+    # Create the local working and log folders (both paths above already exist)
+    CoreConfig().verifyFolders()
+
+    # Projects on LibNAS are updated via a local copy automatically (libnas_locations in config.py)
+    updater = ProjectUpdater(dry_run=args.dry_run, delete_processed=args.delete_processed)
+    try:
+        report = updater.run_update() if args.update else updater.run_rebuild()
+    except (ValueError, RuntimeError) as e:
+        sys.exit(f"Error: {e}")
+    finally:
+        # Same end-of-run tidy-up as a normal run, also after an error
+        remove_empty_local_folders()
+    if report["errors"]:
+        sys.exit(1)
+
+
+def run_pipeline():
+    from utils.sort import SortOCR
+    from utils.client import TextractOCR
+    from utils.log import LogActivities
+    from utils.alto import AltoGenerator
+    from utils.libnas import LibNas
+    from utils.check import CheckEmptyFolder
+
+    # Instantiate and verify all required folders
+    core_config = CoreConfig()
+    core_config.verifyFolders()
+
+    parameters = core_config.requiredValues()
+    folders = core_config.requiredFolders()
+    logs_folder = folders["logs_folder"]
+    local_input_folder = folders["local_input_folder"]
+
+    max_retries = parameters['max_retries']  # Maximum number of retries
+    retry_delay = parameters['retry_delay']  # Delay in seconds before retrying
+
     # Instantiate required classes
     libnas = LibNas()
     sort_ocr = SortOCR()
@@ -51,39 +194,29 @@ if __name__ == '__main__':
     libnas.copy_from_libnas()
     
     # Define the parent input folder
-    textract_ocr.select_image(input_folder)
+    textract_ocr.select_image(local_input_folder)
 
     sort_ocr.start_sorting()
     
 
-    while retry_count < max_retries:
-        try:
-            while check.is_json_folder_empty() and check.is_images_folder_empty():
-                current_datetime = datetime.now()
-                print(f'Grab a cup of coffee, I am still running ... {current_datetime} ') 
-                log_activity.processing(f'Grab a cup of coffee, I am still running ... {current_datetime} ')
-                
-                # Begin ALTO XML generation
-                AltoGenerator()  
-            
-                time.sleep(3)
-            else:
-                current_datetime = datetime.now()
-                log_activity.error(f'The Pipeline failed to run, because the JSON / Images folder is empty ... {current_datetime} ')
-                break  # Exit the retry loop if successful
-        except (ValueError, FileNotFoundError) as e:
-            log_activity.error(f"Error encountered: {e}")
-            retry_count += 1
-            if retry_count < max_retries:
-                log_activity.error(f"Retrying in {retry_delay} seconds...")
-                time.sleep(retry_delay)
-    else:
-        log_activity.error(f"Failed to run after {max_retries} retries. Exiting.")
+    # Generate ALTO XML, retrying after errors
+    generate_alto_with_retries(check, log_activity, max_retries, retry_delay, generate=AltoGenerator)
 
     # Return processed files to libNas
     libnas.send_to_libnas()
     
     # Clean up core folders & input folder and output folder along with their respective empty sub directories
-    check.is_core_folder_empty()
-    check.is_input_folder_empty()
+    remove_empty_local_folders()
     check.is_output_folder_structured()
+
+
+if __name__ == '__main__':
+    args = parse_args()
+
+    # Command-line paths take priority over config.py
+    CoreConfig.set_path_overrides(input_path=args.input, output_path=args.output)
+
+    if args.update or args.rebuild:
+        run_update_mode(args)
+    else:
+        run_pipeline()
