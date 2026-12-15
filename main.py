@@ -36,8 +36,8 @@ def parse_args(argv=None):
     parser.add_argument("--input", metavar="FOLDER",
                         help="folder with the images to process (default: input_folder in config.py)")
     parser.add_argument("--output", metavar="FOLDER",
-                        help="folder for the results; with --update or --rebuild, the folder with the processed "
-                             "projects (default: output_folder in config.py)")
+                        help="folder for the results, created if it doesn't exist; with --update or --rebuild, "
+                             "the existing folder with the processed projects (default: output_folder in config.py)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--update", action="store_true",
                       help="add new or reprocessed pages to existing projects in the output folder and rebuild their ALTO XML")
@@ -56,10 +56,15 @@ def parse_args(argv=None):
         parser.error("--dry-run can only be used with --update or --rebuild")
     if args.rebuild and args.input:
         parser.error("--rebuild doesn't use --input; it only reads the projects in --output")
-    for name in ("input", "output"):
-        folder = getattr(args, name)
-        if folder and not os.path.isdir(folder):
-            parser.error(f"--{name} folder does not exist: {folder}")
+    if args.input and not os.path.isdir(args.input):
+        parser.error(f"--input folder does not exist: {args.input}")
+    if args.output and os.path.exists(args.output) and not os.path.isdir(args.output):
+        parser.error(f"--output is a file, not a folder: {args.output}")
+    if args.output and not os.path.exists(args.output) and (args.update or args.rebuild):
+        # Here --output must be the existing folder of processed projects; a missing one is most likely a typo
+        parser.error(f"--output folder does not exist: {args.output} "
+                     "(with --update or --rebuild it must be the folder that holds the processed projects)")
+    # In a normal run a missing --output folder is created, like every other folder (CoreConfig.verifyFolders)
     return args
 
 
