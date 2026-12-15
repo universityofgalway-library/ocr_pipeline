@@ -50,7 +50,7 @@ python main.py
 
 ## Command-line options
 
-Input and output folders can be given on the command line. Anything not given is taken from `utils/config.py` (`input_folder` / `output_folder`), so running without options works as before.
+Input and output folders can be given on the command line. Anything not given is taken from `utils/config.py` (`input_folder` / `output_folder`), so running without options works as before. In a normal run, an `--output` folder that doesn't exist yet is created. With `--update` or `--rebuild`, `--output` must be an existing folder of processed projects.
 
 ```bash
 python main.py                                        # folders from config.py
