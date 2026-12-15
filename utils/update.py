@@ -21,6 +21,7 @@ from datetime import datetime
 from utils.alto import AltoGenerator
 from utils.config import CoreConfig
 from utils.log import LogActivities
+from utils.unavailable_assets import split_unavailable, report_unavailable
 
 
 class ProjectUpdater:
@@ -60,6 +61,7 @@ class ProjectUpdater:
         self.work_folder = os.path.join(self.folders["core_folders"], "update_work")
 
         self.image_extensions = self.parameters["image_extensions"]
+        self.unavailable_assets_suffix = self.parameters.get("unavailable_assets_suffix", "x")
         self.json_ext = self.parameters["output_extension_json"]
         self.text_ext = self.parameters["output_extension_text"]
         self.subfolders = {
@@ -181,27 +183,31 @@ class ProjectUpdater:
             matched:    {project: [(page name, image path), ...]}
             unmatched:  [image path, ...]  (no "-" in the name, or no such project folder)
             duplicates: [image path, ...]  (same page name seen twice; the first one is used)
+            unavailable: {project name without "x": [image path, ...]}  (unavailable assets, not OCRed;
+                         see utils/unavailable_assets.py)
         """
         projects = self.project_dirs()
-        matched, unmatched, duplicates, seen = {}, [], [], set()
+        images = []
         for root, dirs, files in os.walk(self.input_folder):
             dirs.sort()  # walk folders in name order, so "the first one" is predictable
-            for filename in sorted(files):
-                if not self._is_image(filename):
-                    continue
-                path = os.path.join(root, filename)
-                page = os.path.splitext(filename)[0]
-                project = self.project_of(page)
-                if project not in projects:
-                    unmatched.append(path)
-                elif page in seen:
-                    duplicates.append(path)
-                else:
-                    seen.add(page)
-                    matched.setdefault(project, []).append((page, path))
+            images += [os.path.join(root, f) for f in sorted(files) if self._is_image(f)]
+        images, unavailable = split_unavailable(images, self.unavailable_assets_suffix)
+
+        matched, unmatched, duplicates, seen = {}, [], [], set()
+        for path in images:
+            page = os.path.splitext(os.path.basename(path))[0]
+            project = self.project_of(page)
+            if project not in projects:
+                unmatched.append(path)
+            elif page in seen:
+                duplicates.append(path)
+            else:
+                seen.add(page)
+                matched.setdefault(project, []).append((page, path))
         for pages in matched.values():
             pages.sort(key=lambda p: AltoGenerator.page_sort_key(p[0]))
-        return {"matched": matched, "unmatched": unmatched, "duplicates": duplicates, "projects": projects}
+        return {"matched": matched, "unmatched": unmatched, "duplicates": duplicates, "projects": projects,
+                "unavailable": unavailable}
 
     # ------------------------------------------------------------------ placing files
 
@@ -278,10 +284,14 @@ class ProjectUpdater:
 
     def run_update(self) -> dict:
         """OCR the new pages, add them to their projects and rebuild those projects' XML."""
-        report = {"projects": {}, "failed": [], "unmatched": [], "duplicates": [], "errors": {}, "deleted": []}
+        report = {"projects": {}, "failed": [], "unmatched": [], "duplicates": [], "errors": {}, "deleted": [],
+                  "unavailable": {}}
         self._check_folders_separate()
         plan = self.scan_input()
         report["unmatched"], report["duplicates"] = plan["unmatched"], plan["duplicates"]
+        report["unavailable"] = plan["unavailable"]
+        if not self.dry_run:
+            report_unavailable(plan["unavailable"], self.log_activity, self.folders["logs_folder"])
 
         if self.dry_run:
             for project, pages in plan["matched"].items():
@@ -418,7 +428,8 @@ class ProjectUpdater:
 
     def run_rebuild(self) -> dict:
         """Rebuild the XML of every project in the projects folder from its existing files. No OCR."""
-        report = {"projects": {}, "failed": [], "unmatched": [], "duplicates": [], "errors": {}, "deleted": []}
+        report = {"projects": {}, "failed": [], "unmatched": [], "duplicates": [], "errors": {}, "deleted": [],
+                  "unavailable": {}}
         for project, project_dir in self.project_dirs().items():
             if self.dry_run:
                 names = self.page_names(project_dir)
@@ -466,5 +477,10 @@ class ProjectUpdater:
         if report.get("deleted"):
             label = "Would be deleted from input if OCR succeeds" if self.dry_run else "Deleted from input"
             self._say(f"  {label} ({len(report['deleted'])}): {', '.join(report['deleted'])}")
+        if report.get("unavailable"):
+            names = sorted(report["unavailable"])
+            files = sum(len(v) for v in report["unavailable"].values())
+            label = "would not be sent to Textract" if self.dry_run else "not sent to Textract, left in input"
+            self._say(f"  Unavailable assets, {label} ({len(names)} project(s), {files} file(s)): {', '.join(names)}")
         if report["duplicates"]:
             self._say(f"  Same page found twice, skipped ({len(report['duplicates'])}): {', '.join(report['duplicates'])}")

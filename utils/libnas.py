@@ -3,6 +3,7 @@ import shutil
 from datetime import datetime
 from utils.config import CoreConfig
 from utils.log import LogActivities
+from utils.unavailable_assets import split_unavailable, report_unavailable
 
 class LibNas:
     """
@@ -43,6 +44,7 @@ class LibNas:
         self.processed_folder = self.folders['processed_folder']
         self.overwrite_files = self.parameters['overwrite_files']
         self.image_extensions = self.parameters['image_extensions']
+        self.unavailable_assets_suffix = self.parameters.get('unavailable_assets_suffix', 'x')
         self.log_activity = LogActivities(self.logs_folder)
 
     @staticmethod
@@ -64,36 +66,45 @@ class LibNas:
         """
         Copies directories from LibNas input to the local destination folder.
         Handles potential conflicts by removing existing directories at the destination.
+        Projects with unavailable assets are not copied, so they never reach Textract
+        (see utils/unavailable_assets.py).
         """
         entry_folder = self.input_folder
         exit_folder = self.destination_root
+        filename = None
         try:
-            for root, _, files in os.walk(entry_folder):
-                    for filename in files:
-                        _, extension = os.path.splitext(filename)
-                        if extension in self.image_extensions:
-                            src_file = os.path.join(root, filename)
-                            parent_dir = os.path.basename(root)
-                            dest_dir = os.path.join(exit_folder, parent_dir)
-                            
-                            # Avoid creating root directory for individual images without directories
-                            if os.path.basename(dest_dir) != os.path.basename(entry_folder):
-                                # Create the destination directory if it does not already exist
-                                os.makedirs(dest_dir, exist_ok=True)
-                                dest_file = os.path.join(dest_dir, filename)
-                            else:
-                                dest_dir = exit_folder
-                                dest_file = os.path.join(dest_dir, filename)
+            images = [
+                os.path.join(root, f)
+                for root, _, files in os.walk(entry_folder)
+                for f in files
+                if os.path.splitext(f)[1] in self.image_extensions
+            ]
+            images, skipped = split_unavailable(images, self.unavailable_assets_suffix)
+            report_unavailable(skipped, self.log_activity, self.logs_folder)
 
-                            if os.path.exists(dest_file):
-                                if self.overwrite_files:
-                                    shutil.copy(src_file, dest_dir)
-                                    self.log_activity.overwrite(f"File {filename} was overwritten input folder: {dest_dir}")    
-                                else:
-                                    # raise FileExistsError(f"File {dest_file} already exists. Aborting copy, overwrite turned off.")
-                                    self.log_activity.overwrite(f"File {filename} already exist in pipeline input folder, (overwrite turned off): {dest_dir}")   
-                            else:
-                                shutil.copy(src_file, dest_dir)
+            for src_file in images:
+                root, filename = os.path.split(src_file)
+                parent_dir = os.path.basename(root)
+                dest_dir = os.path.join(exit_folder, parent_dir)
+
+                # Avoid creating root directory for individual images without directories
+                if os.path.basename(dest_dir) != os.path.basename(entry_folder):
+                    # Create the destination directory if it does not already exist
+                    os.makedirs(dest_dir, exist_ok=True)
+                    dest_file = os.path.join(dest_dir, filename)
+                else:
+                    dest_dir = exit_folder
+                    dest_file = os.path.join(dest_dir, filename)
+
+                if os.path.exists(dest_file):
+                    if self.overwrite_files:
+                        shutil.copy(src_file, dest_dir)
+                        self.log_activity.overwrite(f"File {filename} was overwritten input folder: {dest_dir}")    
+                    else:
+                        # raise FileExistsError(f"File {dest_file} already exists. Aborting copy, overwrite turned off.")
+                        self.log_activity.overwrite(f"File {filename} already exist in pipeline input folder, (overwrite turned off): {dest_dir}")   
+                else:
+                    shutil.copy(src_file, dest_dir)
 
         except Exception as e:
             self.log_activity.error(f"File {filename} failed -  {e}")   
