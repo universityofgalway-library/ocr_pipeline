@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 from utils.config import CoreConfig
 from utils.log import LogActivities
 from utils.json_logger import JsonLogger
+from utils.fileops import move_into
 
 # Load environment variables from .env file
 load_dotenv()
@@ -90,7 +91,7 @@ class TextractOCR:
             # Log error in JSON file
             self.json_logging.log_error_as_json(self.ocr_processing_error_message,input_file )
             self.log_activity.error(f"Error processing OCR for file {input_file}: {e}")
-            shutil.move(input_file, self.failed_ocr_folder)
+            move_into(input_file, self.failed_ocr_folder, self.log_activity)
             return False
 
         # Extract confidence scores for lines
@@ -117,7 +118,7 @@ class TextractOCR:
             # Log error in JSON file
             self.json_logging.log_error_as_json(self.low_confidence_error_message,input_file )
 
-            shutil.move(input_file, self.low_confidence_folder)
+            move_into(input_file, self.low_confidence_folder, self.log_activity)
             return False
         
         

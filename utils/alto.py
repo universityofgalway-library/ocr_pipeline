@@ -5,6 +5,7 @@ import shutil
 from PIL import Image
 from utils.config import CoreConfig
 from utils.log import LogActivities
+from utils.fileops import move_into
 from xml.dom.minidom import parseString
 from xml.etree.ElementTree import Element, SubElement, tostring
 
@@ -92,13 +93,13 @@ class AltoGenerator():
                             old_path = os.path.join(top_images_folder_path,folder)
                             new_path = old_path + '_image'
                             os.rename(old_path, new_path)
-                            shutil.move(new_path, new_failed_folder)
+                            move_into(new_path, new_failed_folder, self.log_activity)
 
                         if os.path.exists(os.path.join(top_text_folder_path, folder)):
-                            shutil.move(os.path.join(top_text_folder_path,folder), new_failed_folder)
+                            move_into(os.path.join(top_text_folder_path,folder), new_failed_folder, self.log_activity)
 
                         if os.path.exists(os.path.join(top_json_folder_path, folder)):
-                            shutil.move(os.path.join(top_json_folder_path,folder), new_failed_folder)
+                            move_into(os.path.join(top_json_folder_path,folder), new_failed_folder, self.log_activity)
 
                 # Extract all JSON file names (without extension) from the current subfolder
                 json_files = sorted((os.path.splitext(f)[0] for f in os.listdir(json_subfolder_path) if f.endswith(self.output_extension_json)), key=self.page_sort_key)
@@ -108,17 +109,17 @@ class AltoGenerator():
 
                     # create a parent folder in the failed folder if it does not exist
                     os.makedirs(new_failed_folder, exist_ok=True)
-                    shutil.move(os.path.join(json_folder, top_json_folder), new_failed_folder)
+                    move_into(os.path.join(json_folder, top_json_folder), new_failed_folder, self.log_activity)
 
                     # check the images folders if the same folder exist and move its
                     if os.path.exists(image_subfolder_path):
                         new_image_folder_name = os.path.join(image_subfolder_path + '_image')
-                        shutil.move(new_image_folder_name, new_failed_folder)
+                        move_into(new_image_folder_name, new_failed_folder, self.log_activity)
 
                     # check the text folders if the same folder exist and move its
                     if os.path.exists(text_subfolder_path):
                         new_text_folder_name = os.path.join(text_subfolder_path + '_text')
-                        shutil.move(new_text_folder_name, new_failed_folder)
+                        move_into(new_text_folder_name, new_failed_folder, self.log_activity)
 
 
                     raise FileNotFoundError("No JSON files found in the sub folder.")
@@ -128,9 +129,9 @@ class AltoGenerator():
                         # create a parent folder in the failed folder if it does not exist
                         os.makedirs(new_failed_folder, exist_ok=True)
 
-                        shutil.move(os.path.join(image_subfolder_path, '_images'), new_failed_folder)
-                        shutil.move(os.path.join(text_subfolder_path, '_text'), new_failed_folder)
-                        shutil.move(os.path.join(json_folder, top_json_folder), new_failed_folder) # Move the JSON folder
+                        move_into(os.path.join(image_subfolder_path, '_images'), new_failed_folder, self.log_activity)
+                        move_into(os.path.join(text_subfolder_path, '_text'), new_failed_folder, self.log_activity)
+                        move_into(os.path.join(json_folder, top_json_folder), new_failed_folder, self.log_activity) # Move the JSON folder
 
                         raise FileNotFoundError("No corresponding folder found in the images directory.") 
                     else:
@@ -151,18 +152,18 @@ class AltoGenerator():
                             os.makedirs(new_failed_folder, exist_ok=True)
                             old_path = os.path.join(top_json_folder_path, subfolder)
                             # Move content for subdirectory to failed folder
-                            shutil.move(old_path, new_failed_folder)
+                            move_into(old_path, new_failed_folder, self.log_activity)
 
                             # os.rename(os.path.join(new_failed_folder, top_json_folder_path), new_path)
                             old_path = os.path.join(top_images_folder_path, subfolder)
                             new_path = old_path +  '_image'
                             os.rename(old_path, new_path)  
-                            shutil.move(new_path, new_failed_folder)
+                            move_into(new_path, new_failed_folder, self.log_activity)
 
                             old_path = os.path.join(top_text_folder_path, subfolder)
                             new_path = old_path +  '_text'
                             os.rename(old_path, new_path)  
-                            shutil.move(new_path, new_failed_folder)
+                            move_into(new_path, new_failed_folder, self.log_activity)
                             
 
                             raise ValueError("Mismatch in number of files or names between JSON and images folder.")
