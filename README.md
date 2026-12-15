@@ -127,6 +127,21 @@ Below is the default folder structure created and managed by the `CoreConfig` cl
 - `processed_folder`: Path for successfully processed files.
 - `low_confidence_folder`: Images with low OCR confidence (`failed_jobs_YYYY-MM-DD/jpg`).
 
+### Projects with unavailable assets
+
+Projects with unavailable assets are not sent to Textract. Such a project usually comes as two copies whose names differ only by a trailing `x`:
+
+- `p183_0002_d081x`: all the original images; never made public.
+- `p183_0002_d081`: the public copy, with placeholders for the unavailable assets.
+
+Neither copy is worth OCRing. The pipeline skips any project whose name ends in `x`, together with its copy without the `x` if that is in the input too. A page's project is everything before the last `-` in its file name, so `p183_0002_d081x-0001.jpg` belongs to `p183_0002_d081x`. This applies to normal runs and to `--update`:
+
+- The skipped images are left where they are in the input folder (`--delete-processed` doesn't delete them).
+- Each skipped project gets one line in the run's processing log, e.g. `Skipped project p183_0002_d081: unavailable assets, not sent to Textract (6 file(s) in p183_0002_d081, p183_0002_d081x)`. Update mode also lists them in its end-of-run report.
+- The project names are listed, one per line and without the `x`, in `logs/unavailable_assets_projects_YYYY-MM-DD_HH-MM-SS.log`. Only projects are listed, not individual pages. The file is only written when something was skipped.
+
+The suffix is `unavailable_assets_suffix` in `config.py` (default `"x"`, lowercase).
+
 ### Logs and failed jobs
 
 Each run writes its own set of log files to `logs/`, named with the date and time the run started, just before the extension:
@@ -138,7 +153,8 @@ logs/
 ├── sorting_2026-12-09_17-22-05.log
 ├── avg_confidence_score_2026-12-09_17-22-05.log
 ├── overwrite_2026-12-09_17-22-05.log
-└── failed_jobs_log_2026-12-09_17-22-05.json   # which files failed, and why
+├── failed_jobs_log_2026-12-09_17-22-05.json   # which files failed, and why
+└── unavailable_assets_projects_2026-12-09_17-22-05.log   # projects skipped for unavailable assets
 ```
 
 Anything that fails goes into one folder per day, named with the date the run started, next to `logs/`:

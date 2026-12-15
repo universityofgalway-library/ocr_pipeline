@@ -75,6 +75,11 @@ class CoreConfig:
             "output_extension_text" : ".txt",
             "overwrite_files" : True, # False to skip file overwrite
 
+            # Projects with unavailable assets are not sent to Textract: any project whose name ends
+            # with this suffix (p183_0002_d081x), and its counterpart without it (p183_0002_d081).
+            # They are listed in logs/unavailable_assets_projects_<date>_<time>.log.
+            "unavailable_assets_suffix" : "x",
+
             # After restructuring, PERMANENTLY delete these folders from the top level
             # of output_folder. Set clean_output_folder to False to keep them.
             "clean_output_folder" : True,
