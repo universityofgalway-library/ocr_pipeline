@@ -92,6 +92,54 @@ python main.py --rebuild --output "D:/ocr_output/0026_p155_miller_outputs_2026-1
 python main.py --rebuild --output "D:/ocr_output/0026_p155_miller_outputs_2026-12-02"
 ```
 
+## Uploading to the DAMS
+
+The XML and TXT files the pipeline produces can be uploaded to the DAMS ingest bucket on S3. The DAMS picks up files from the bucket's `new` folder and moves each one to `ingested` or `failed`. Uploading a file again replaces the DAMS copy (the DAMS keeps a backup of the old one).
+
+### Straight after a run (`--upload`)
+
+```bash
+python main.py --input "D:/scans/batch_26" --output "D:/ocr_output/batch_26" --upload test
+python main.py --update --input "D:/new_pages" --output "D:/ocr_output/batch_26" --upload prod
+python main.py --rebuild --output "D:/ocr_output/batch_26" --upload prod
+```
+
+- A normal run uploads the projects delivered by that run: each project's XML and its page TXT files. Older projects already in the output folder are not uploaded.
+- `--update` uploads each updated project's rebuilt XML, plus the TXT of every page that was added or replaced.
+- `--rebuild` uploads the rebuilt XML of every project.
+- Projects that failed, or were skipped for unavailable assets, are never uploaded.
+- The DAMS credentials are checked before any OCR starts, so a mistake in `.env` stops the run straight away.
+- With `--dry-run` nothing is uploaded; the run reports how many files would be.
+- There is no default environment: nothing goes to prod unless you type `--upload prod`.
+
+### Working with the bucket directly (`dams.py`)
+
+```bash
+python dams.py upload "D:/ocr_output/batch_26" --dams test [--dry-run] [--type xml|txt|both]
+python dams.py check p183_0002_d081.xml --folder ingested --dams prod
+python dams.py list --folder failed --from-date 2026-12-01 --dams prod
+python dams.py status "D:/ocr_output/batch_26" --dams prod
+```
+
+- `status` shows, for each project in a local output folder, whether its files were ingested, failed, are still waiting in `new`, or weren't found. If a file is in several folders (e.g. it failed, then was re-uploaded and ingested), its most recent copy counts. "Not found" can also mean the files were ingested and have since been cleaned out of the DAMS folders.
+- `--dams` defaults to `test`.
+- `utils/dams.py` doesn't depend on the rest of the pipeline, so a copy of it also works as a standalone script (`python dams_uploader.py upload ...`); standalone, it writes its logs to the folder it's run from.
+
+### Credentials
+
+The DAMS uses its own keys, separate from Textract's. Set them as environment variables or in `.env`:
+
+| | Access key | Secret key | Bucket | Region (optional) |
+|---|---|---|---|---|
+| `test` | `AWS_ACCESS_KEY_ID_PP` | `AWS_SECRET_ACCESS_KEY_PP` | `S3_BUCKET_PP` | `AWS_REGION_PP` |
+| `prod` | `AWS_ACCESS_KEY_ID_PROD` | `AWS_SECRET_ACCESS_KEY_PROD` | `S3_BUCKET_PROD` (or `S3_BUCKET`) | `AWS_REGION_PROD` |
+
+The names can be changed in `dams_environments` in `config.py`. `--bucket` overrides the bucket name.
+
+### Upload log
+
+Each upload writes `logs/uploaded_projects_YYYY-MM-DD_HH-MM-SS.log`, with the file counts, any errors, and the projects that were uploaded completely, one per line. A project with an upload error is listed separately and not counted as uploaded.
+
 ## CoreConfig Class
 
 ## Overview
@@ -154,6 +202,7 @@ logs/
 ├── avg_confidence_score_2026-12-09_17-22-05.log
 ├── overwrite_2026-12-09_17-22-05.log
 ├── failed_jobs_log_2026-12-09_17-22-05.json   # which files failed, and why
+├── uploaded_projects_2026-12-09_17-22-05.log   # DAMS uploads (with --upload or dams.py upload)
 └── unavailable_assets_projects_2026-12-09_17-22-05.log   # projects skipped for unavailable assets
 ```
 

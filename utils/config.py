@@ -80,6 +80,17 @@ class CoreConfig:
             # They are listed in logs/unavailable_assets_projects_<date>_<time>.log.
             "unavailable_assets_suffix" : "x",
 
+            # DAMS ingest bucket (dams.py and main.py --upload test|prod): the environment variables
+            # (or .env entries) holding each environment's credentials, bucket and optional region.
+            # For the bucket, the first variable that is set is used. These keys are separate from
+            # the Textract ones (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_REGION).
+            "dams_environments" : {
+                "prod": {"access_key": "AWS_ACCESS_KEY_ID_PROD", "secret_key": "AWS_SECRET_ACCESS_KEY_PROD",
+                         "bucket": ("S3_BUCKET_PROD", "S3_BUCKET"), "region": "AWS_REGION_PROD"},
+                "test": {"access_key": "AWS_ACCESS_KEY_ID_PP", "secret_key": "AWS_SECRET_ACCESS_KEY_PP",
+                         "bucket": ("S3_BUCKET_PP",), "region": "AWS_REGION_PP"},
+            },
+
             # After restructuring, PERMANENTLY delete these folders from the top level
             # of output_folder. Set clean_output_folder to False to keep them.
             "clean_output_folder" : True,

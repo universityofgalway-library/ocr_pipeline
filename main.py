@@ -18,6 +18,8 @@ Usage:
     python main.py --input IN --output OUT         # paths from the command line
     python main.py --update [--input IN] [--output PROJECTS] [--dry-run] [--delete-processed]
     python main.py --rebuild [--output PROJECTS] [--dry-run]
+    python main.py ... --upload test|prod          # also upload this run's results to the DAMS
+    python dams.py upload|check|list|status ...    # work with the DAMS bucket directly
     python main.py --help                          # all options
 """
 import os
@@ -48,6 +50,11 @@ def parse_args(argv=None):
                              "its project and the project's XML rebuilt. Failed, unmatched and duplicate images are kept")
     parser.add_argument("--dry-run", action="store_true",
                         help="with --update or --rebuild: only report what would happen")
+    parser.add_argument("--upload", choices=["test", "prod"], metavar="{test,prod}",
+                        help="at the end of the run, upload what it produced to the DAMS ingest bucket of this "
+                             "environment: a normal run uploads the delivered projects; --update the rebuilt XML "
+                             "and the TXT of new or replaced pages; --rebuild the rebuilt XML. The DAMS credentials "
+                             "are checked before any OCR starts")
     args = parser.parse_args(argv)
 
     if args.delete_processed and not args.update:
@@ -142,7 +149,78 @@ def generate_alto_with_retries(check, log_activity, max_retries, retry_delay, ge
     return True
 
 
-def run_update_mode(args):
+def connect_to_dams(dams_env):
+    """
+    Connect to the DAMS bucket and check the credentials, before any OCR, so a mistake in .env
+    stops the run straight away instead of after a Textract run. Returns (client, bucket).
+    """
+    from utils import dams
+    environments = CoreConfig.requiredValues().get("dams_environments", dams.ENVIRONMENTS)
+    try:
+        return dams.connect(dams_env, environments=environments)
+    except dams.DamsError as e:
+        sys.exit(f"Error: DAMS upload ({dams_env}): {e}")
+
+
+def upload_to_dams(dams_env, connection, grouped) -> bool:
+    """
+    Upload {project: [files]} to the 'new' folder of the DAMS bucket and log it
+    (logs/uploaded_projects_<date>_<time>.log and the processing log). Returns True if all went well.
+    """
+    from utils import dams
+    from utils.config import RUN_TIMESTAMP
+    from utils.log import LogActivities
+
+    logs_folder = CoreConfig.requiredFolders()["logs_folder"]
+    log_activity = LogActivities(logs_folder)
+    grouped = {project: files for project, files in grouped.items() if files}
+    if not grouped:
+        message = f"DAMS upload ({dams_env}): nothing to upload from this run"
+        print(message)
+        log_activity.processing(message)
+        return True
+
+    client, bucket = connection
+    try:
+        stats = dams.upload_files(grouped, bucket, client)
+    except dams.DamsError as e:
+        print(f"Error: {e}")
+        log_activity.error(f"DAMS upload ({dams_env}): {e}")
+        return False
+    dams.print_statistics(stats)
+    dams.save_log(stats, logs_folder, RUN_TIMESTAMP)
+    log_activity.processing(
+        f"DAMS upload ({dams_env}, s3://{bucket}/new): {stats['xml_uploaded'] + stats['txt_uploaded']} file(s), "
+        f"{len(stats['projects_uploaded'])} project(s) uploaded completely, {len(stats['errors'])} error(s)")
+    for error in stats["errors"]:
+        log_activity.error(f"DAMS upload ({dams_env}): {error}")
+    return not stats["errors"]
+
+
+def projects_ready_for_delivery(processed_folder) -> list:
+    """(batch, project) for every project folder the ALTO step produced: processed_folder/<batch>/<project>."""
+    result = []
+    if os.path.isdir(processed_folder):
+        for batch in sorted(os.listdir(processed_folder)):
+            batch_dir = os.path.join(processed_folder, batch)
+            if os.path.isdir(batch_dir):
+                result += [(batch, p) for p in sorted(os.listdir(batch_dir)) if os.path.isdir(os.path.join(batch_dir, p))]
+    return result
+
+
+def delivered_files(output_folder, delivered) -> dict:
+    """{project: XML/TXT files} for the projects of this run, wherever they ended up in the output folder."""
+    from utils import dams
+    grouped = {}
+    for batch, project in delivered:
+        for candidate in (os.path.join(output_folder, project), os.path.join(output_folder, batch, project)):
+            if os.path.isdir(candidate):
+                grouped[project] = dams.collect_files(candidate)
+                break
+    return grouped
+
+
+def run_update_mode(args, dams_connection=None):
     from utils.update import ProjectUpdater
 
     folders = CoreConfig.requiredFolders()
@@ -164,11 +242,21 @@ def run_update_mode(args):
     finally:
         # Same end-of-run tidy-up as a normal run, also after an error
         remove_empty_local_folders()
-    if report["errors"]:
+
+    upload_ok = True
+    if args.upload:
+        changed = updater.changed_files(report)
+        if args.dry_run:
+            count = sum(len(files) for files in changed.values())
+            print(f"DAMS upload ({args.upload}) would send {count} file(s) from {len(changed)} project(s); "
+                  "nothing uploaded (dry run).")
+        else:
+            upload_ok = upload_to_dams(args.upload, dams_connection, changed)
+    if report["errors"] or not upload_ok:
         sys.exit(1)
 
 
-def run_pipeline():
+def run_pipeline(upload=None, dams_connection=None):
     from utils.sort import SortOCR
     from utils.client import TextractOCR
     from utils.log import LogActivities
@@ -207,12 +295,18 @@ def run_pipeline():
     # Generate ALTO XML, retrying after errors
     generate_alto_with_retries(check, log_activity, max_retries, retry_delay, generate=AltoGenerator)
 
+    # Projects produced by this run, to upload to the DAMS afterwards (if asked)
+    delivered = projects_ready_for_delivery(folders["processed_folder"]) if upload else []
+
     # Return processed files to libNas
     libnas.send_to_libnas()
     
     # Clean up core folders & input folder and output folder along with their respective empty sub directories
     remove_empty_local_folders()
     check.is_output_folder_structured()
+
+    if upload and not upload_to_dams(upload, dams_connection, delivered_files(folders["output_folder"], delivered)):
+        sys.exit(1)
 
 
 if __name__ == '__main__':
@@ -221,7 +315,10 @@ if __name__ == '__main__':
     # Command-line paths take priority over config.py
     CoreConfig.set_path_overrides(input_path=args.input, output_path=args.output)
 
+    # Check the DAMS credentials before any OCR (not needed for a dry run)
+    dams_connection = connect_to_dams(args.upload) if args.upload and not args.dry_run else None
+
     if args.update or args.rebuild:
-        run_update_mode(args)
+        run_update_mode(args, dams_connection)
     else:
-        run_pipeline()
+        run_pipeline(upload=args.upload, dams_connection=dams_connection)
