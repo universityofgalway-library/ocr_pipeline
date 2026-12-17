@@ -446,6 +446,18 @@ class ProjectUpdater:
         self.print_report(report, "rebuild")
         return report
 
+    def changed_files(self, report: dict) -> dict:
+        """
+        Files to send to the DAMS after a run: for each updated or rebuilt project, its XML and the
+        TXT of every page that was added or replaced. {project: [paths]}
+        """
+        result = {}
+        for project, info in report["projects"].items():
+            txt_dir = os.path.join(self.projects_folder, project, self.subfolders["txt"])
+            pages = list(info.get("added", [])) + list(info.get("replaced", []))
+            result[project] = [info["xml"]] + [os.path.join(txt_dir, page + self.text_ext) for page in pages]
+        return result
+
     # ------------------------------------------------------------------ report
 
     def print_report(self, report: dict, mode: str) -> None:
